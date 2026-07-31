@@ -1,7 +1,3 @@
-> **Test copy.** This repository is a snapshot copy of an open-source project, made to test Robotesta end to end.
-> It is not the project's home and is not maintained: no history, no releases, no support. The project's own licence
-> (LICENSE) applies to its code. Issues and pull requests here are copies, with people's handles removed.
-
 <p align="center">
   <a href="https://www.twenty.com">
     <img src="./packages/twenty-website/public/images/core/logo.svg" width="100px" alt="Twenty logo" />
