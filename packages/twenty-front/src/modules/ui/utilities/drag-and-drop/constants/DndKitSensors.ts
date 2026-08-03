@@ -1,12 +1,12 @@
-import { PointerActivationConstraints } from '@dnd-kit/dom';
 import { KeyboardSensor, PointerSensor } from '@dnd-kit/react';
 
-// Pointer drags only start past 8px so clicks on draggable items still register.
+import { getDragActivationConstraints } from '@/ui/utilities/drag-and-drop/utils/getDragActivationConstraints';
+import { shouldPreventDragActivation } from '@/ui/utilities/drag-and-drop/utils/shouldPreventDragActivation';
+
 export const DND_KIT_SENSORS = [
   PointerSensor.configure({
-    activationConstraints: [
-      new PointerActivationConstraints.Distance({ value: 8 }),
-    ],
+    activationConstraints: getDragActivationConstraints,
+    preventActivation: shouldPreventDragActivation,
   }),
   KeyboardSensor,
 ];
