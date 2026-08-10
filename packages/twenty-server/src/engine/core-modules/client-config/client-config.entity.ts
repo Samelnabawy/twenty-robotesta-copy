@@ -214,6 +214,8 @@ export class OnboardingConfig {
   inviteTeamCreditsRewardPerUser: number;
 
   upgradeCreditsReward: number;
+
+  installAppsCreditsRewardPerApp: number;
 }
 
 @ObjectType()
@@ -223,6 +225,9 @@ export class PublicFeatureFlagMetadata {
 
   @Field(() => String)
   description: string;
+
+  @Field(() => String)
+  icon: string;
 
   @Field(() => String, { nullable: true })
   imagePath?: string;
@@ -275,6 +280,12 @@ export class ClientConfig {
   @Field(() => String, { nullable: true })
   defaultSubdomain: string;
 
+  @Field(() => Number, {
+    deprecationReason:
+      'Subdomain minimum length is no longer configurable; kept one release for API compatibility, no longer read by the frontend.',
+  })
+  subdomainMinLength: number;
+
   @Field(() => String)
   frontDomain: string;
 
@@ -299,13 +310,16 @@ export class ClientConfig {
   @Field(() => ApiConfig)
   api: ApiConfig;
 
-  onboarding: OnboardingConfig;
+  onboarding: OnboardingConfig | null;
 
   @Field(() => Boolean)
   canManageFeatureFlags: boolean;
 
   @Field(() => [PublicFeatureFlag])
   publicFeatureFlags: PublicFeatureFlag[];
+
+  @Field(() => Boolean)
+  isCookieSessionEnabled: boolean;
 
   @Field(() => Boolean)
   isMicrosoftMessagingEnabled: boolean;
@@ -335,6 +349,12 @@ export class ClientConfig {
   calendarBookingPageId?: string;
 
   @Field(() => Boolean)
+  isBookCallOnboardingStepEnabled: boolean;
+
+  @Field(() => Boolean)
+  isCompanyEnrichmentEnabled: boolean;
+
+  @Field(() => Boolean)
   isCloudflareIntegrationEnabled: boolean;
 
   @Field(() => Boolean)
@@ -342,6 +362,12 @@ export class ClientConfig {
 
   @Field(() => Boolean)
   isWorkspaceSchemaDDLLocked: boolean;
+
+  @Field(() => Boolean)
+  isOnboardingAiChatEnabled: boolean;
+
+  @Field(() => String)
+  enterpriseInstanceType: string;
 
   @Field(() => ClientConfigMaintenanceMode, { nullable: true })
   maintenance?: ClientConfigMaintenanceMode;

@@ -1,6 +1,10 @@
 import { type WorkflowRunStepLog } from 'twenty-shared/workflow';
 
-import { isDefined, isValidUuid } from 'twenty-shared/utils';
+import {
+  isDefined,
+  isValidUuid,
+  resolveInput as resolveWorkflowInput,
+} from 'twenty-shared/utils';
 import { IsNull, type Repository } from 'typeorm';
 
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
@@ -49,18 +53,26 @@ export abstract class EmailWorkflowActionBase extends ToolBackedWorkflowAction<W
     return { ...rawInput, body, files };
   }
 
+  protected override resolveInput(
+    input: WorkflowSendEmailActionInput,
+    context: Record<string, unknown>,
+  ): WorkflowSendEmailActionInput {
+    const { body, ...inputWithoutBody } = input;
+
+    return {
+      ...(resolveWorkflowInput(
+        inputWithoutBody,
+        context,
+      ) as typeof inputWithoutBody),
+      body,
+    };
+  }
+
   protected override async postprocessInput(
     resolvedInput: WorkflowSendEmailActionInput,
     workspaceId: string,
   ): Promise<WorkflowSendEmailActionInput> {
     if (!isDefined(resolvedInput.connectedAccountId)) {
-      return resolvedInput;
-    }
-
-    // Sender-as-variable (a workspace member id resolved to a connected
-    // account) is only supported for drafts for now; send-email keeps the
-    // configured value as a plain connected account id.
-    if (this.getMode() !== 'DRAFT') {
       return resolvedInput;
     }
 
