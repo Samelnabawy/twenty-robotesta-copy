@@ -9,35 +9,58 @@ import {
   currentWorkspaceState,
 } from '@/auth/states/currentWorkspaceState';
 import { billingState } from '@/client-config/states/billingState';
-import { calendarBookingPageIdState } from '@/client-config/states/calendarBookingPageIdState';
+import { isBookCallOnboardingStepEnabledState } from '@/client-config/states/isBookCallOnboardingStepEnabledState';
+import { isOnboardingAiChatEnabledState } from '@/client-config/states/isOnboardingAiChatEnabledState';
+import { isWelcomeAnimationVisibleState } from '@/onboarding/states/isWelcomeAnimationVisibleState';
+import { shouldOpenAiChatAfterOnboardingState } from '@/onboarding/states/shouldOpenAiChatAfterOnboardingState';
+import { getHasJustCompletedOnboarding } from '@/onboarding/utils/getHasJustCompletedOnboarding';
+import { getIsBookCallOnboardingStepPending } from '@/onboarding/utils/getIsBookCallOnboardingStepPending';
+import { getIsPlanRequired } from '@/onboarding/utils/getIsPlanRequired';
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 
+import { useStore } from 'jotai';
 import { useCallback } from 'react';
 import { OnboardingStatus } from '~/generated-metadata/graphql';
-import { useStore } from 'jotai';
 
 type GetNextOnboardingStatusArgs = {
   currentUser: CurrentUser | null;
   currentWorkspace: CurrentWorkspace | null;
-  calendarBookingPageId: string | null;
   isBillingEnabled: boolean;
+  isBookCallRequired: boolean;
 };
 
 const getNextOnboardingStatus = ({
   currentUser,
   currentWorkspace,
-  calendarBookingPageId,
   isBillingEnabled,
+  isBookCallRequired,
 }: GetNextOnboardingStatusArgs) => {
-  const isPlanRequired =
-    isBillingEnabled &&
-    (currentWorkspace?.billingSubscriptions?.length ?? 0) === 0;
+  const isPlanRequired = getIsPlanRequired({
+    isBillingEnabled,
+    currentWorkspace,
+  });
+
+  const statusAfterBookCall = isPlanRequired
+    ? OnboardingStatus.PLAN_REQUIRED
+    : OnboardingStatus.COMPLETED;
+
+  const statusAfterInviteTeam =
+    isBookCallRequired && isPlanRequired
+      ? OnboardingStatus.BOOK_CALL
+      : statusAfterBookCall;
 
   if (currentUser?.onboardingStatus === OnboardingStatus.WORKSPACE_ACTIVATION) {
     return OnboardingStatus.SYNC_EMAIL;
   }
 
   if (currentUser?.onboardingStatus === OnboardingStatus.SYNC_EMAIL) {
+    if (currentWorkspace?.workspaceMembersCount === 1) {
+      return OnboardingStatus.APPS_INSTALLATION;
+    }
+    return OnboardingStatus.PROFILE_CREATION;
+  }
+
+  if (currentUser?.onboardingStatus === OnboardingStatus.APPS_INSTALLATION) {
     return OnboardingStatus.PROFILE_CREATION;
   }
 
@@ -45,22 +68,16 @@ const getNextOnboardingStatus = ({
     if (currentWorkspace?.workspaceMembersCount === 1) {
       return OnboardingStatus.INVITE_TEAM;
     }
-    return isPlanRequired
-      ? OnboardingStatus.PLAN_REQUIRED
-      : OnboardingStatus.COMPLETED;
+    return statusAfterInviteTeam;
   }
   if (currentUser?.onboardingStatus === OnboardingStatus.INVITE_TEAM) {
-    if (isPlanRequired) {
-      return OnboardingStatus.PLAN_REQUIRED;
-    }
-    return isDefined(calendarBookingPageId)
-      ? OnboardingStatus.BOOK_ONBOARDING
-      : OnboardingStatus.COMPLETED;
+    return statusAfterInviteTeam;
   }
-  if (currentUser?.onboardingStatus === OnboardingStatus.BOOK_ONBOARDING) {
-    return isPlanRequired
-      ? OnboardingStatus.PLAN_REQUIRED
-      : OnboardingStatus.COMPLETED;
+  if (
+    currentUser?.onboardingStatus === OnboardingStatus.BOOK_CALL ||
+    currentUser?.onboardingStatus === OnboardingStatus.PLAN_REQUIRED
+  ) {
+    return statusAfterBookCall;
   }
   return OnboardingStatus.COMPLETED;
 };
@@ -69,17 +86,22 @@ export const useSetNextOnboardingStatus = () => {
   const store = useStore();
   const currentUser = useAtomStateValue(currentUserState);
   const currentWorkspace = useAtomStateValue(currentWorkspaceState);
-  const calendarBookingPageId = useAtomStateValue(calendarBookingPageIdState);
   const billing = useAtomStateValue(billingState);
   const isBillingEnabled = billing?.isBillingEnabled ?? false;
+  const isOnboardingAiChatEnabled = useAtomStateValue(
+    isOnboardingAiChatEnabledState,
+  );
 
   return useCallback(() => {
     const nextOnboardingStatus = getNextOnboardingStatus({
       currentUser,
       currentWorkspace,
-      calendarBookingPageId,
       isBillingEnabled,
+      isBookCallRequired:
+        store.get(isBookCallOnboardingStepEnabledState.atom) &&
+        getIsBookCallOnboardingStepPending(store.get(currentUserState.atom)),
     });
+
     store.set(currentUserState.atom, (current) => {
       if (isDefined(current)) {
         return {
@@ -89,11 +111,24 @@ export const useSetNextOnboardingStatus = () => {
       }
       return current;
     });
+
+    if (
+      getHasJustCompletedOnboarding({
+        previousOnboardingStatus: currentUser?.onboardingStatus,
+        nextOnboardingStatus,
+      })
+    ) {
+      store.set(isWelcomeAnimationVisibleState.atom, true);
+      store.set(
+        shouldOpenAiChatAfterOnboardingState.atom,
+        isOnboardingAiChatEnabled && currentUser?.isWorkspaceCreator === true,
+      );
+    }
   }, [
     currentUser,
     currentWorkspace,
-    calendarBookingPageId,
     isBillingEnabled,
+    isOnboardingAiChatEnabled,
     store,
   ]);
 };
