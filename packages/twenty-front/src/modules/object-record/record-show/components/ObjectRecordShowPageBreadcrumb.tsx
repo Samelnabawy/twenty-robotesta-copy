@@ -6,9 +6,12 @@ import { useFindOneRecord } from '@/object-record/hooks/useFindOneRecord';
 import { useIsRecordFieldReadOnly } from '@/object-record/read-only/hooks/useIsRecordFieldReadOnly';
 import { FieldContext } from '@/object-record/record-field/ui/contexts/FieldContext';
 import { useRecordShowContainerActions } from '@/object-record/record-show/hooks/useRecordShowContainerActions';
+import { useRecordShowPageGroupByBreadcrumbInfo } from '@/object-record/record-show/hooks/useRecordShowPageGroupByBreadcrumbInfo';
 import { useRecordShowPagePagination } from '@/object-record/record-show/hooks/useRecordShowPagePagination';
+import { getRecordShowPageBreadcrumbPaginationLabel } from '@/object-record/record-show/utils/getRecordShowPageBreadcrumbPaginationLabel';
 import { RecordTitleCell } from '@/object-record/record-title-cell/components/RecordTitleCell';
 import { RecordTitleCellContainerType } from '@/object-record/record-title-cell/types/RecordTitleCellContainerType';
+import { useIsMobile } from '@/ui/utilities/responsive/hooks/useIsMobile';
 import { styled } from '@linaria/react';
 import { useState } from 'react';
 import { FieldMetadataType } from 'twenty-shared/types';
@@ -60,6 +63,8 @@ export const ObjectRecordShowPageBreadcrumb = ({
 }) => {
   const [isInitialLoad, setIsInitialLoad] = useState(true);
 
+  const isMobile = useIsMobile();
+
   const { loading } = useFindOneRecord({
     objectNameSingular,
     objectRecordId,
@@ -85,7 +90,22 @@ export const ObjectRecordShowPageBreadcrumb = ({
   const { navigateToIndexView, rankInView, totalCount } =
     useRecordShowPagePagination(objectNameSingular, objectRecordId);
 
+  const { viewName, groupValueLabel, isGroupByActive, isGroupValueLoading } =
+    useRecordShowPageGroupByBreadcrumbInfo({
+      objectNameSingular,
+      objectRecordId,
+    });
+
   const { formatNumber } = useNumberFormat();
+
+  const paginationInformation = getRecordShowPageBreadcrumbPaginationLabel({
+    rank: formatNumber(rankInView + 1),
+    total: formatNumber(totalCount),
+    isGroupByActive,
+    viewName,
+    isGroupValueLoading,
+    groupValueLabel,
+  });
 
   if (!loading && isInitialLoad) {
     setIsInitialLoad(false);
@@ -97,17 +117,19 @@ export const ObjectRecordShowPageBreadcrumb = ({
 
   return (
     <StyledEditableTitleContainer data-testid="top-bar-title">
-      <StyledEditableTitlePrefix
-        onClick={() => {
-          navigateToIndexView();
-        }}
-      >
-        <StyledBreadcrumbPrefixObjectIcon>
-          <ObjectMetadataIcon objectMetadataItem={objectMetadataItem} />
-        </StyledBreadcrumbPrefixObjectIcon>
-        {objectLabel}
-        <span>{' / '}</span>
-      </StyledEditableTitlePrefix>
+      {!isMobile && (
+        <StyledEditableTitlePrefix
+          onClick={() => {
+            navigateToIndexView();
+          }}
+        >
+          <StyledBreadcrumbPrefixObjectIcon>
+            <ObjectMetadataIcon objectMetadataItem={objectMetadataItem} />
+          </StyledBreadcrumbPrefixObjectIcon>
+          {objectLabel}
+          <span>{' / '}</span>
+        </StyledEditableTitlePrefix>
+      )}
       <StyledTitle>
         <FieldContext.Provider
           value={{
@@ -138,9 +160,11 @@ export const ObjectRecordShowPageBreadcrumb = ({
           />
         </FieldContext.Provider>
       </StyledTitle>
-      <StyledPaginationInformation>
-        {`(${formatNumber(rankInView + 1)}/${formatNumber(totalCount)})`}
-      </StyledPaginationInformation>
+      {!isMobile && (
+        <StyledPaginationInformation>
+          {paginationInformation}
+        </StyledPaginationInformation>
+      )}
     </StyledEditableTitleContainer>
   );
 };

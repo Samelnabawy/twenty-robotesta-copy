@@ -1,8 +1,9 @@
-import { currentWorkspaceState } from '@/auth/states/currentWorkspaceState';
-import { calendarBookingPageIdState } from '@/client-config/states/calendarBookingPageIdState';
 import { onboardingConfigState } from '@/client-config/states/onboardingConfigState';
+import { isBookCallOnboardingStepEnabledState } from '@/client-config/states/isBookCallOnboardingStepEnabledState';
+import { isCompanyEnrichmentEnabledState } from '@/client-config/states/isCompanyEnrichmentEnabledState';
 import { useSetNextOnboardingStatus } from '@/onboarding/hooks/useSetNextOnboardingStatus';
 import { onboardingFreeCreditsState } from '@/onboarding/states/onboardingFreeCreditsState';
+import { waitForCompanyEnrichmentSettlement } from '@/onboarding/utils/waitForCompanyEnrichmentSettlement';
 import { PageFocusId } from '@/types/PageFocusId';
 import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
 import { useHotkeysOnFocusedElement } from '@/ui/utilities/hotkey/hooks/useHotkeysOnFocusedElement';
@@ -12,12 +13,12 @@ import { useCreateWorkspaceInvitation } from '@/workspace-invitation/hooks/useCr
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useLingui } from '@lingui/react/macro';
 import { useQuery } from '@apollo/client/react';
+import { useStore } from 'jotai';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { type SubmitHandler, useFieldArray, useForm } from 'react-hook-form';
 import { Key } from 'ts-key-enum';
 import { isDefined } from 'twenty-shared/utils';
 import { GetInviteSuggestionsDocument } from '~/generated-metadata/graphql';
-import { useCopyToClipboard } from '~/hooks/useCopyToClipboard';
 import { z } from 'zod';
 
 const validationSchema = z.object({
@@ -28,15 +29,20 @@ type InviteTeamFormInput = z.infer<typeof validationSchema>;
 
 export const useInviteTeam = () => {
   const { t } = useLingui();
-  const { copyToClipboard } = useCopyToClipboard();
   const { enqueueSuccessSnackBar } = useSnackBar();
   const { sendInvitation } = useCreateWorkspaceInvitation();
   const setNextOnboardingStatus = useSetNextOnboardingStatus();
   const setOnboardingFreeCredits = useSetAtomState(onboardingFreeCreditsState);
   const onboardingConfig = useAtomStateValue(onboardingConfigState);
-  const currentWorkspace = useAtomStateValue(currentWorkspaceState);
-  const calendarBookingPageId = useAtomStateValue(calendarBookingPageIdState);
-  const hasCalendarBooking = isDefined(calendarBookingPageId);
+  const isBookCallOnboardingStepEnabled = useAtomStateValue(
+    isBookCallOnboardingStepEnabledState,
+  );
+  const isCompanyEnrichmentEnabled = useAtomStateValue(
+    isCompanyEnrichmentEnabledState,
+  );
+  const store = useStore();
+
+  const [isNavigating, setIsNavigating] = useState(false);
 
   const {
     control,
@@ -125,13 +131,6 @@ export const useInviteTeam = () => {
     return 'craig@apple.com';
   };
 
-  const copyInviteLink = () => {
-    if (isDefined(currentWorkspace?.inviteHash)) {
-      const inviteLink = `${window.location.origin}/invite/${currentWorkspace?.inviteHash}`;
-      copyToClipboard(inviteLink, t`Link copied to clipboard`);
-    }
-  };
-
   const onSubmit: SubmitHandler<InviteTeamFormInput> = useCallback(
     async (data) => {
       const emails = Array.from(
@@ -142,43 +141,65 @@ export const useInviteTeam = () => {
         ),
       );
 
-      const result = await sendInvitation({ emails });
+      setIsNavigating(true);
 
-      if (isDefined(result.error)) {
-        throw result.error;
-      }
+      try {
+        // Only wait when enrichment is actually going to run, otherwise the
+        // settlement never resolves and every submit burns the full timeout.
+        const companyEnrichmentSettlement =
+          isBookCallOnboardingStepEnabled && isCompanyEnrichmentEnabled
+            ? waitForCompanyEnrichmentSettlement({ store })
+            : Promise.resolve();
 
-      const creditsRewardPerUser =
-        onboardingConfig?.inviteTeamCreditsRewardPerUser ?? 0;
-      const maxCreditsReward =
-        onboardingConfig?.inviteTeamMaxCreditsReward ?? 0;
+        const result = await sendInvitation({ emails });
 
-      setOnboardingFreeCredits((current) => ({
-        ...current,
-        inviteTeam: Math.min(
-          emails.length * creditsRewardPerUser,
-          maxCreditsReward,
-        ),
-      }));
+        if (isDefined(result.error)) {
+          throw result.error;
+        }
 
-      if (emails.length > 0) {
-        enqueueSuccessSnackBar({
-          message: t`Invite link sent to email addresses`,
-          options: {
-            duration: 2000,
-          },
+        const sentInvitationsCount =
+          result.data?.sendInvitations.result.length ?? 0;
+
+        const creditsRewardPerUser =
+          onboardingConfig?.inviteTeamCreditsRewardPerUser ?? 0;
+
+        setOnboardingFreeCredits((current) => ({
+          ...current,
+          inviteTeam: sentInvitationsCount * creditsRewardPerUser,
+        }));
+
+        if (emails.length > 0) {
+          enqueueSuccessSnackBar({
+            message: t`Invite link sent to email addresses`,
+            options: {
+              duration: 2000,
+            },
+          });
+        }
+
+        await companyEnrichmentSettlement;
+
+        setNextOnboardingStatus({
+          stepHistoryEffect:
+            sentInvitationsCount > 0
+              ? 'clearAfterIrreversibleStep'
+              : 'recordAsReversible',
         });
-      }
+      } catch (error) {
+        setIsNavigating(false);
 
-      setNextOnboardingStatus();
+        throw error;
+      }
     },
     [
       enqueueSuccessSnackBar,
+      isBookCallOnboardingStepEnabled,
+      isCompanyEnrichmentEnabled,
       onboardingConfig?.inviteTeamCreditsRewardPerUser,
-      onboardingConfig?.inviteTeamMaxCreditsReward,
       sendInvitation,
       setNextOnboardingStatus,
       setOnboardingFreeCredits,
+      store,
       t,
     ],
   );
@@ -203,12 +224,9 @@ export const useInviteTeam = () => {
     handleSubmit,
     onSubmit,
     handleSkip,
-    copyInviteLink,
     getPlaceholder,
-    hasPrefilledSuggestions,
-    hasCalendarBooking,
     isValid,
     isSubmitting,
-    currentWorkspace,
+    isNavigating,
   };
 };
