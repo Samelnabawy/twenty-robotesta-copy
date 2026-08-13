@@ -13,6 +13,11 @@ import {
 
 import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
 
+export type ClickHouseInsertOptions = {
+  clientId?: string;
+  asyncInsertBusyTimeoutMaxMs?: number;
+};
+
 @Injectable()
 export class ClickHouseService implements OnModuleInit, OnModuleDestroy {
   private mainClient: ClickHouseClient | undefined;
@@ -88,7 +93,6 @@ export class ClickHouseService implements OnModuleInit, OnModuleDestroy {
       log: { level: ClickHouseLogLevel.OFF },
     });
 
-    // Ping to check connection
     await client.ping();
 
     return client;
@@ -110,7 +114,6 @@ export class ClickHouseService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleInit() {
     if (this.mainClient) {
-      // Just ping to verify the connection
       try {
         await this.mainClient.ping();
       } catch (err) {
@@ -120,12 +123,10 @@ export class ClickHouseService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
-    // Close main client
     if (this.mainClient) {
       await this.mainClient.close();
     }
 
-    // Close all other clients
     for (const [, client] of this.clients) {
       await client.close();
     }
@@ -135,11 +136,11 @@ export class ClickHouseService implements OnModuleInit, OnModuleDestroy {
   public async insert<T extends Record<string, any>>(
     table: string,
     values: T[],
-    clientId?: string,
+    options: ClickHouseInsertOptions = {},
   ): Promise<{ success: boolean }> {
     try {
-      const client = clientId
-        ? await this.connectToClient(clientId)
+      const client = options.clientId
+        ? await this.connectToClient(options.clientId)
         : this.mainClient;
 
       if (!client) {
@@ -149,6 +150,7 @@ export class ClickHouseService implements OnModuleInit, OnModuleDestroy {
       await this.insertInChunks(client, table, values, {
         chunkSize: 1000,
         maxMemoryMB: 4,
+        asyncInsertBusyTimeoutMaxMs: options.asyncInsertBusyTimeoutMaxMs,
       });
 
       return { success: true };
@@ -159,7 +161,6 @@ export class ClickHouseService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  // Method to execute a select query
   public async select<T>(
     query: string,
     // oxlint-disable-next-line typescript/no-explicit-any
@@ -260,7 +261,11 @@ export class ClickHouseService implements OnModuleInit, OnModuleDestroy {
     client: ClickHouseClient,
     table: string,
     values: T[],
-    options: { chunkSize?: number; maxMemoryMB?: number } = {},
+    options: {
+      chunkSize?: number;
+      maxMemoryMB?: number;
+      asyncInsertBusyTimeoutMaxMs?: number;
+    } = {},
   ): Promise<void> {
     const chunkSize = options.chunkSize ?? 1000;
     const maxMemoryMB = options.maxMemoryMB;
@@ -276,6 +281,12 @@ export class ClickHouseService implements OnModuleInit, OnModuleDestroy {
         format: 'JSONEachRow',
         clickhouse_settings: {
           async_insert: 1,
+          ...(options.asyncInsertBusyTimeoutMaxMs !== undefined
+            ? {
+                async_insert_busy_timeout_max_ms:
+                  options.asyncInsertBusyTimeoutMaxMs,
+              }
+            : {}),
           wait_for_async_insert: 1,
         },
       });

@@ -13,7 +13,6 @@ import { i18n } from '@lingui/core';
 import { SOURCE_LOCALE } from 'twenty-shared/translations';
 import { messages as enMessages } from '~/locales/generated/en';
 
-// Initialize i18n for all tests
 i18n.load({ [SOURCE_LOCALE]: enMessages });
 i18n.activate(SOURCE_LOCALE);
 
@@ -36,6 +35,19 @@ if (typeof window !== 'undefined') {
     value: () => {},
     writable: true,
   });
+}
+
+// jsdom does not implement ResizeObserver; @dnd-kit/dom expects it at import
+// time.
+class ResizeObserverMock {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+if (globalThis.ResizeObserver === undefined) {
+  globalThis.ResizeObserver =
+    ResizeObserverMock as unknown as typeof ResizeObserver;
 }
 
 // Add Jest matchers for toThrowError and other missing methods
