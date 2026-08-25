@@ -1,9 +1,7 @@
-import { type ObjectLiteral } from 'typeorm';
-
-import { type WorkspaceSelectQueryBuilder } from 'src/engine/twenty-orm/repository/workspace-select-query-builder';
+import { type WorkspaceSelectQueryBuilderV2 } from 'src/engine/twenty-orm-v2/query-builder/workspace-select-query-builder-v2';
 
 type AddRelationJoinAliasToQueryBuilderArgs = {
-  queryBuilder: WorkspaceSelectQueryBuilder<ObjectLiteral>;
+  queryBuilder: WorkspaceSelectQueryBuilderV2;
   parentAlias: string;
   relationName: string;
 };

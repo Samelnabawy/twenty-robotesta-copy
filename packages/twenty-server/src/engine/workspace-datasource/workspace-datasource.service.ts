@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 
 import { msg } from '@lingui/core/macro';
-import { isNonEmptyString } from '@sniptt/guards';
 import { type DataSource, type EntityManager, Repository } from 'typeorm';
 
 import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
@@ -37,22 +36,6 @@ export class WorkspaceDataSourceService {
     }
   }
 
-  public async checkSchemaExists(workspaceId: string) {
-    const workspace = await this.workspaceRepository.findOne({
-      select: ['databaseSchema'],
-      where: { id: workspaceId },
-    });
-
-    return isNonEmptyString(workspace?.databaseSchema);
-  }
-
-  /**
-   *
-   * Create a new DB schema for a workspace
-   *
-   * @param workspaceId
-   * @returns
-   */
   public async createWorkspaceDBSchema(workspaceId: string): Promise<string> {
     this.assertDDLNotLocked();
 
@@ -68,13 +51,6 @@ export class WorkspaceDataSourceService {
     }
   }
 
-  /**
-   *
-   * Delete a DB schema for a workspace
-   *
-   * @param workspaceId
-   * @returns
-   */
   public async deleteWorkspaceDBSchema(workspaceId: string): Promise<void> {
     this.assertDDLNotLocked();
 
