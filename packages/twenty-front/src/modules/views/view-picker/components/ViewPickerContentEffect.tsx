@@ -43,10 +43,9 @@ export const ViewPickerContentEffect = () => {
     setViewPickerMainGroupByFieldMetadataId,
   ] = useAtomComponentState(viewPickerMainGroupByFieldMetadataIdComponentState);
 
-  const [
-    viewPickerCalendarFieldMetadataId,
-    setViewPickerCalendarFieldMetadataId,
-  ] = useAtomComponentState(viewPickerCalendarFieldMetadataIdComponentState);
+  const setViewPickerCalendarFieldMetadataId = useSetAtomComponentState(
+    viewPickerCalendarFieldMetadataIdComponentState,
+  );
 
   const [viewPickerType, setViewPickerType] = useAtomComponentState(
     viewPickerTypeComponentState,
@@ -98,18 +97,31 @@ export const ViewPickerContentEffect = () => {
       );
       setViewPickerInputName(referenceView.name);
       setViewPickerType(referenceView.type);
+
+      const calendarFieldMetadataId =
+        isDefined(referenceView.calendarFieldMetadataId) &&
+        availableFieldsForCalendar.some(
+          (fieldMetadataItem) =>
+            fieldMetadataItem.id === referenceView.calendarFieldMetadataId,
+        )
+          ? referenceView.calendarFieldMetadataId
+          : (availableFieldsForCalendar[0]?.id ?? '');
+
+      setViewPickerCalendarFieldMetadataId(calendarFieldMetadataId);
     }
   }, [
     referenceView,
     setViewPickerInputName,
     setViewPickerSelectedIcon,
     setViewPickerType,
+    setViewPickerCalendarFieldMetadataId,
     setViewPickerVisibility,
     viewPickerIsPersisting,
     viewPickerIsDirty,
     viewPickerMode,
     viewPickerType,
     hasViewPermission,
+    availableFieldsForCalendar,
   ]);
 
   useEffect(() => {
@@ -125,26 +137,11 @@ export const ViewPickerContentEffect = () => {
           : availableFieldsForGrouping[0].id,
       );
     }
-    if (
-      isDefined(referenceView) &&
-      availableFieldsForCalendar.length > 0 &&
-      viewPickerCalendarFieldMetadataId === ''
-    ) {
-      setViewPickerCalendarFieldMetadataId(
-        isDefined(referenceView.calendarFieldMetadataId) &&
-          referenceView.calendarFieldMetadataId !== ''
-          ? referenceView.calendarFieldMetadataId
-          : availableFieldsForCalendar[0].id,
-      );
-    }
   }, [
     referenceView,
     availableFieldsForGrouping,
     viewPickerMainGroupByFieldMetadataId,
     setViewPickerMainGroupByFieldMetadataId,
-    availableFieldsForCalendar,
-    viewPickerCalendarFieldMetadataId,
-    setViewPickerCalendarFieldMetadataId,
   ]);
 
   return <></>;

@@ -3,6 +3,7 @@ import { FeatureFlagKey } from 'twenty-shared/types';
 type FeatureFlagMetadata = {
   label: string;
   description: string;
+  icon: string;
   imagePath?: string;
 };
 
@@ -18,22 +19,16 @@ export const PUBLIC_FEATURE_FLAGS: PublicFeatureFlag[] = [
       label: 'Junction Relations',
       description:
         'Enable many-to-many relations through junction tables configuration',
+      icon: 'IconRelationManyToMany',
     },
   },
   {
-    key: FeatureFlagKey.IS_SETTINGS_DISCOVERY_HERO_ENABLED,
+    key: FeatureFlagKey.IS_LIST_VIEW_ENABLED,
     metadata: {
-      label: 'Settings Discovery Hero',
+      label: 'List View',
       description:
-        'Show the per-page hero illustration + video walkthrough modal on settings pages',
-    },
-  },
-  {
-    key: FeatureFlagKey.IS_MESSAGING_CALENDAR_WEBHOOK_ENABLED,
-    metadata: {
-      label: 'Messaging & Calendar Webhooks',
-      description:
-        'Sync Gmail, Google Calendar, and Microsoft 365 mail/calendar via provider push notifications instead of cron polling',
+        'Display records in a list layout with collapsible groups and inline fields',
+      icon: 'IconList',
     },
   },
   ...(process.env.CLOUDFLARE_API_KEY

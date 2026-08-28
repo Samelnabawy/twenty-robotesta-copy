@@ -32,7 +32,6 @@ import { type PageLayout } from '@/page-layout/types/PageLayout';
 import { type PageLayoutWidget } from '@/page-layout/types/PageLayoutWidget';
 import { WidgetComponentInstanceContext } from '@/page-layout/widgets/states/contexts/WidgetComponentInstanceContext';
 import { widgetCardHoveredComponentFamilyState } from '@/page-layout/widgets/states/widgetCardHoveredComponentFamilyState';
-import { type WidgetCardVariant } from '@/page-layout/widgets/types/WidgetCardVariant';
 import { LayoutRenderingProvider } from '@/ui/layout/contexts/LayoutRenderingContext';
 import {
   AggregateOperations,
@@ -74,7 +73,6 @@ const companyPeopleField = getMockFieldMetadataItemOrThrow({
 const TEST_RECORD_ID = 'test-record-123';
 const TEST_PERSON_RECORD_ID = 'test-person-456';
 
-// Widget ID constants for stories
 const WIDGET_ID_NUMBER_CHART = 'widget-number-chart';
 const WIDGET_ID_BAR_CHART = 'widget-bar-chart';
 const WIDGET_ID_SMALL = 'widget-small';
@@ -135,13 +133,17 @@ const createPageLayoutWithWidget = (
   widget: PageLayoutWidget,
   pageLayoutType: PageLayoutType = PageLayoutType.DASHBOARD,
 ): PageLayout => ({
+  applicationId: 'application-id-mock',
   id: PAGE_LAYOUT_TEST_INSTANCE_ID,
   name: 'Mock Page Layout',
   type: pageLayoutType,
+  isSystemSideEffect: false,
   objectMetadataId: companyObjectMetadataItem.id,
   universalIdentifier: '20202020-0000-0000-0000-000000000001',
   tabs: [
     {
+      isSystemSideEffect: false,
+      universalIdentifier: 'universal-identifier-mock',
       __typename: 'PageLayoutTab',
       isActive: true,
       applicationId: '',
@@ -252,6 +254,8 @@ type Story = StoryObj<typeof WidgetRenderer>;
 export const WithNumberChart: Story = {
   render: () => {
     const widget: PageLayoutWidget = {
+      isSystemSideEffect: false,
+      universalIdentifier: 'universal-identifier-mock',
       __typename: 'PageLayoutWidget',
       applicationId: '',
       isActive: true,
@@ -260,8 +264,9 @@ export const WithNumberChart: Story = {
       type: WidgetType.GRAPH,
       title: 'Sales Pipeline',
       objectMetadataId: companyObjectMetadataItem.id,
-      gridPosition: {
-        __typename: 'GridPosition',
+      position: {
+        layoutMode: PageLayoutTabLayoutMode.GRID,
+        __typename: 'PageLayoutWidgetGridPosition',
         row: 0,
         column: 0,
         rowSpan: 2,
@@ -317,6 +322,7 @@ export const WithNumberChart: Story = {
                 <PageLayoutContentProvider
                   value={{
                     layoutMode: PageLayoutTabLayoutMode.GRID,
+                    presentation: 'stack',
                     tabId: TAB_ID_OVERVIEW,
                   }}
                 >
@@ -340,6 +346,8 @@ export const WithNumberChart: Story = {
 export const WithBarChart: Story = {
   render: () => {
     const widget: PageLayoutWidget = {
+      isSystemSideEffect: false,
+      universalIdentifier: 'universal-identifier-mock',
       __typename: 'PageLayoutWidget',
       applicationId: '',
       isActive: true,
@@ -348,8 +356,9 @@ export const WithBarChart: Story = {
       type: WidgetType.GRAPH,
       title: 'Monthly Trends',
       objectMetadataId: companyObjectMetadataItem.id,
-      gridPosition: {
-        __typename: 'GridPosition',
+      position: {
+        layoutMode: PageLayoutTabLayoutMode.GRID,
+        __typename: 'PageLayoutWidgetGridPosition',
         row: 0,
         column: 0,
         rowSpan: 5,
@@ -409,6 +418,7 @@ export const WithBarChart: Story = {
                 <PageLayoutContentProvider
                   value={{
                     layoutMode: PageLayoutTabLayoutMode.GRID,
+                    presentation: 'stack',
                     tabId: TAB_ID_OVERVIEW,
                   }}
                 >
@@ -439,6 +449,8 @@ export const SmallWidget: Story = {
   },
   render: () => {
     const widget: PageLayoutWidget = {
+      isSystemSideEffect: false,
+      universalIdentifier: 'universal-identifier-mock',
       __typename: 'PageLayoutWidget',
       applicationId: '',
       isActive: true,
@@ -447,8 +459,9 @@ export const SmallWidget: Story = {
       type: WidgetType.GRAPH,
       title: 'Small Widget (2x2 grid)',
       objectMetadataId: companyObjectMetadataItem.id,
-      gridPosition: {
-        __typename: 'GridPosition',
+      position: {
+        layoutMode: PageLayoutTabLayoutMode.GRID,
+        __typename: 'PageLayoutWidgetGridPosition',
         row: 0,
         column: 0,
         rowSpan: 2,
@@ -504,6 +517,7 @@ export const SmallWidget: Story = {
                 <PageLayoutContentProvider
                   value={{
                     layoutMode: PageLayoutTabLayoutMode.GRID,
+                    presentation: 'stack',
                     tabId: TAB_ID_OVERVIEW,
                   }}
                 >
@@ -534,6 +548,8 @@ export const MediumWidget: Story = {
   },
   render: () => {
     const widget: PageLayoutWidget = {
+      isSystemSideEffect: false,
+      universalIdentifier: 'universal-identifier-mock',
       __typename: 'PageLayoutWidget',
       applicationId: '',
       isActive: true,
@@ -542,8 +558,9 @@ export const MediumWidget: Story = {
       type: WidgetType.GRAPH,
       title: 'Medium Widget (4x3 grid)',
       objectMetadataId: companyObjectMetadataItem.id,
-      gridPosition: {
-        __typename: 'GridPosition',
+      position: {
+        layoutMode: PageLayoutTabLayoutMode.GRID,
+        __typename: 'PageLayoutWidgetGridPosition',
         row: 0,
         column: 0,
         rowSpan: 3,
@@ -603,6 +620,7 @@ export const MediumWidget: Story = {
                 <PageLayoutContentProvider
                   value={{
                     layoutMode: PageLayoutTabLayoutMode.GRID,
+                    presentation: 'stack',
                     tabId: TAB_ID_OVERVIEW,
                   }}
                 >
@@ -633,6 +651,8 @@ export const LargeWidget: Story = {
   },
   render: () => {
     const widget: PageLayoutWidget = {
+      isSystemSideEffect: false,
+      universalIdentifier: 'universal-identifier-mock',
       __typename: 'PageLayoutWidget',
       applicationId: '',
       isActive: true,
@@ -641,8 +661,9 @@ export const LargeWidget: Story = {
       type: WidgetType.GRAPH,
       title: 'Large Widget (6x4 grid)',
       objectMetadataId: companyObjectMetadataItem.id,
-      gridPosition: {
-        __typename: 'GridPosition',
+      position: {
+        layoutMode: PageLayoutTabLayoutMode.GRID,
+        __typename: 'PageLayoutWidgetGridPosition',
         row: 0,
         column: 0,
         rowSpan: 4,
@@ -702,6 +723,7 @@ export const LargeWidget: Story = {
                 <PageLayoutContentProvider
                   value={{
                     layoutMode: PageLayoutTabLayoutMode.GRID,
+                    presentation: 'stack',
                     tabId: TAB_ID_OVERVIEW,
                   }}
                 >
@@ -732,6 +754,8 @@ export const WideWidget: Story = {
   },
   render: () => {
     const widget: PageLayoutWidget = {
+      isSystemSideEffect: false,
+      universalIdentifier: 'universal-identifier-mock',
       __typename: 'PageLayoutWidget',
       applicationId: '',
       isActive: true,
@@ -740,8 +764,9 @@ export const WideWidget: Story = {
       type: WidgetType.GRAPH,
       title: 'Wide Widget (8x2 grid)',
       objectMetadataId: companyObjectMetadataItem.id,
-      gridPosition: {
-        __typename: 'GridPosition',
+      position: {
+        layoutMode: PageLayoutTabLayoutMode.GRID,
+        __typename: 'PageLayoutWidgetGridPosition',
         row: 0,
         column: 0,
         rowSpan: 2,
@@ -797,6 +822,7 @@ export const WideWidget: Story = {
                 <PageLayoutContentProvider
                   value={{
                     layoutMode: PageLayoutTabLayoutMode.GRID,
+                    presentation: 'stack',
                     tabId: TAB_ID_OVERVIEW,
                   }}
                 >
@@ -827,6 +853,8 @@ export const TallWidget: Story = {
   },
   render: () => {
     const widget: PageLayoutWidget = {
+      isSystemSideEffect: false,
+      universalIdentifier: 'universal-identifier-mock',
       __typename: 'PageLayoutWidget',
       applicationId: '',
       isActive: true,
@@ -835,8 +863,9 @@ export const TallWidget: Story = {
       type: WidgetType.GRAPH,
       title: 'Tall Widget (3x6 grid)',
       objectMetadataId: companyObjectMetadataItem.id,
-      gridPosition: {
-        __typename: 'GridPosition',
+      position: {
+        layoutMode: PageLayoutTabLayoutMode.GRID,
+        __typename: 'PageLayoutWidgetGridPosition',
         row: 0,
         column: 0,
         rowSpan: 6,
@@ -896,6 +925,7 @@ export const TallWidget: Story = {
                 <PageLayoutContentProvider
                   value={{
                     layoutMode: PageLayoutTabLayoutMode.GRID,
+                    presentation: 'stack',
                     tabId: TAB_ID_OVERVIEW,
                   }}
                 >
@@ -927,6 +957,8 @@ export const WithManyToOneRelationFieldWidget: Story = {
   },
   render: () => {
     const widget: PageLayoutWidget = {
+      isSystemSideEffect: false,
+      universalIdentifier: 'universal-identifier-mock',
       __typename: 'PageLayoutWidget',
       applicationId: '',
       isActive: true,
@@ -935,8 +967,9 @@ export const WithManyToOneRelationFieldWidget: Story = {
       type: WidgetType.FIELD,
       title: 'Account Owner',
       objectMetadataId: companyObjectMetadataItem.id,
-      gridPosition: {
-        __typename: 'GridPosition',
+      position: {
+        layoutMode: PageLayoutTabLayoutMode.GRID,
+        __typename: 'PageLayoutWidgetGridPosition',
         row: 0,
         column: 0,
         rowSpan: 1,
@@ -984,7 +1017,6 @@ export const WithManyToOneRelationFieldWidget: Story = {
       recordStoreFamilyState.atomFamily(TEST_RECORD_ID),
       mockCompanyRecord,
     );
-    // Set the related WorkspaceMember record for relation field display
     if (
       mockCompanyRecord.accountOwner !== null &&
       mockCompanyRecord.accountOwner !== undefined
@@ -1016,6 +1048,7 @@ export const WithManyToOneRelationFieldWidget: Story = {
                 <PageLayoutContentProvider
                   value={{
                     layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST,
+                    presentation: 'stack',
                     tabId: TAB_ID_OVERVIEW,
                   }}
                 >
@@ -1047,6 +1080,8 @@ export const WithOneToManyRelationFieldWidget: Story = {
   },
   render: () => {
     const widget: PageLayoutWidget = {
+      isSystemSideEffect: false,
+      universalIdentifier: 'universal-identifier-mock',
       __typename: 'PageLayoutWidget',
       applicationId: '',
       isActive: true,
@@ -1055,8 +1090,9 @@ export const WithOneToManyRelationFieldWidget: Story = {
       type: WidgetType.FIELD,
       title: 'People',
       objectMetadataId: companyObjectMetadataItem.id,
-      gridPosition: {
-        __typename: 'GridPosition',
+      position: {
+        layoutMode: PageLayoutTabLayoutMode.GRID,
+        __typename: 'PageLayoutWidgetGridPosition',
         row: 0,
         column: 0,
         rowSpan: 1,
@@ -1128,6 +1164,7 @@ export const WithOneToManyRelationFieldWidget: Story = {
                 <PageLayoutContentProvider
                   value={{
                     layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST,
+                    presentation: 'stack',
                     tabId: TAB_ID_OVERVIEW,
                   }}
                 >
@@ -1159,6 +1196,8 @@ export const OneToManyRelationFieldWidgetWithSeeAllButton: Story = {
   },
   render: () => {
     const widget: PageLayoutWidget = {
+      isSystemSideEffect: false,
+      universalIdentifier: 'universal-identifier-mock',
       __typename: 'PageLayoutWidget',
       applicationId: '',
       isActive: true,
@@ -1167,8 +1206,9 @@ export const OneToManyRelationFieldWidgetWithSeeAllButton: Story = {
       type: WidgetType.FIELD,
       title: 'People',
       objectMetadataId: companyObjectMetadataItem.id,
-      gridPosition: {
-        __typename: 'GridPosition',
+      position: {
+        layoutMode: PageLayoutTabLayoutMode.GRID,
+        __typename: 'PageLayoutWidgetGridPosition',
         row: 0,
         column: 0,
         rowSpan: 1,
@@ -1220,7 +1260,6 @@ export const OneToManyRelationFieldWidgetWithSeeAllButton: Story = {
       recordStoreFamilyState.atomFamily(TEST_PERSON_RECORD_ID),
       mockPersonRecord,
     );
-    // Set hover state to make the "See all" button visible
     jotaiStore.set(
       widgetCardHoveredComponentFamilyState.atomFamily({
         instanceId: PAGE_LAYOUT_TEST_INSTANCE_ID,
@@ -1248,6 +1287,7 @@ export const OneToManyRelationFieldWidgetWithSeeAllButton: Story = {
                 <PageLayoutContentProvider
                   value={{
                     layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST,
+                    presentation: 'stack',
                     tabId: TAB_ID_OVERVIEW,
                   }}
                 >
@@ -1269,13 +1309,12 @@ export const OneToManyRelationFieldWidgetWithSeeAllButton: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    // Find the "See all" link button by its test id
-    const seeAllLink = await canvas.findByTestId('widget-see-all-link');
+    const seeAllLink = await canvas.findByRole('link', {
+      name: /See all .* linked to this record/,
+    });
 
-    // Verify the button is visible
     expect(seeAllLink).toBeVisible();
 
-    // Verify it has a well-formed link (should contain the filter query params)
     expect(seeAllLink).toHaveAttribute('href');
     const href = seeAllLink.getAttribute('href');
     expect(href).toContain('/objects/people');
@@ -1290,13 +1329,14 @@ export const OnMobile: Story = {
     },
     docs: {
       description: {
-        story:
-          'Widget on mobile viewport should use side-column variant instead of record-page variant.',
+        story: 'Widget on mobile viewport should use the flush variant.',
       },
     },
   },
   render: () => {
     const widget: PageLayoutWidget = {
+      isSystemSideEffect: false,
+      universalIdentifier: 'universal-identifier-mock',
       __typename: 'PageLayoutWidget',
       applicationId: '',
       isActive: true,
@@ -1305,8 +1345,9 @@ export const OnMobile: Story = {
       type: WidgetType.GRAPH,
       title: 'Mobile Widget',
       objectMetadataId: companyObjectMetadataItem.id,
-      gridPosition: {
-        __typename: 'GridPosition',
+      position: {
+        layoutMode: PageLayoutTabLayoutMode.GRID,
+        __typename: 'PageLayoutWidgetGridPosition',
         row: 0,
         column: 0,
         rowSpan: 2,
@@ -1365,6 +1406,7 @@ export const OnMobile: Story = {
                 <PageLayoutContentProvider
                   value={{
                     layoutMode: PageLayoutTabLayoutMode.GRID,
+                    presentation: 'stack',
                     tabId: TAB_ID_OVERVIEW,
                   }}
                 >
@@ -1389,13 +1431,14 @@ export const InSidePanel: Story = {
   parameters: {
     docs: {
       description: {
-        story:
-          'Widget in side panel should use side-column variant instead of record-page variant.',
+        story: 'Widget in side panel should use the flush variant.',
       },
     },
   },
   render: () => {
     const widget: PageLayoutWidget = {
+      isSystemSideEffect: false,
+      universalIdentifier: 'universal-identifier-mock',
       __typename: 'PageLayoutWidget',
       applicationId: '',
       isActive: true,
@@ -1404,8 +1447,9 @@ export const InSidePanel: Story = {
       type: WidgetType.GRAPH,
       title: 'Side Panel Widget',
       objectMetadataId: companyObjectMetadataItem.id,
-      gridPosition: {
-        __typename: 'GridPosition',
+      position: {
+        layoutMode: PageLayoutTabLayoutMode.GRID,
+        __typename: 'PageLayoutWidgetGridPosition',
         row: 0,
         column: 0,
         rowSpan: 2,
@@ -1464,6 +1508,7 @@ export const InSidePanel: Story = {
                 <PageLayoutContentProvider
                   value={{
                     layoutMode: PageLayoutTabLayoutMode.GRID,
+                    presentation: 'stack',
                     tabId: TAB_ID_OVERVIEW,
                   }}
                 >
@@ -1537,35 +1582,38 @@ export const Catalog: CatalogStory<Story, typeof WidgetRenderer> = {
   },
   render: (args) => {
     const state = (args as any).catalogState || 'default';
-    const variantKey = (args as any).catalogVariant || 'record-page';
+    const scenarioKey = (args as any).catalogVariant || 'record-page';
 
-    const isRestricted = variantKey.includes('-restricted');
-    const variant = variantKey.replace('-restricted', '') as WidgetCardVariant;
+    const isRestricted = scenarioKey.includes('-restricted');
+    const scenario = scenarioKey.replace('-restricted', '');
 
     const isInEditMode = state !== 'read';
 
     const pageLayoutType =
-      variant === 'dashboard'
+      scenario === 'dashboard'
         ? PageLayoutType.DASHBOARD
         : PageLayoutType.RECORD_PAGE;
 
     const layoutMode =
-      variant === 'canvas'
-        ? PageLayoutTabLayoutMode.CANVAS
-        : PageLayoutTabLayoutMode.GRID;
+      scenario === 'dashboard'
+        ? PageLayoutTabLayoutMode.GRID
+        : PageLayoutTabLayoutMode.VERTICAL_LIST;
 
     const widget: PageLayoutWidget = {
+      isSystemSideEffect: false,
+      universalIdentifier: 'universal-identifier-mock',
       __typename: 'PageLayoutWidget',
       applicationId: '',
       isActive: true,
       id: WIDGET_ID_CATALOG,
       pageLayoutTabId:
-        variant === 'side-column' ? 'pinned-tab' : TAB_ID_OVERVIEW,
+        scenario === 'side-column' ? 'pinned-tab' : TAB_ID_OVERVIEW,
       type: WidgetType.GRAPH,
       title: 'Widget name',
       objectMetadataId: companyObjectMetadataItem.id,
-      gridPosition: {
-        __typename: 'GridPosition',
+      position: {
+        layoutMode: PageLayoutTabLayoutMode.GRID,
+        __typename: 'PageLayoutWidgetGridPosition',
         row: 0,
         column: 0,
         rowSpan: 2,
@@ -1617,7 +1665,6 @@ export const Catalog: CatalogStory<Story, typeof WidgetRenderer> = {
       );
     }
 
-    // currentUserWorkspaceState is now a Jotai state, set it directly
     if (isRestricted === true) {
       jotaiStore.set(currentUserWorkspaceState.atom, {
         permissionFlags: [],
@@ -1656,14 +1703,18 @@ export const Catalog: CatalogStory<Story, typeof WidgetRenderer> = {
 
     const pageLayoutData: PageLayout = {
       id: PAGE_LAYOUT_TEST_INSTANCE_ID,
+      applicationId: 'application-id-mock',
       name: 'Mock Page Layout',
       type: pageLayoutType,
+      isSystemSideEffect: false,
       objectMetadataId: companyObjectMetadataItem.id,
       universalIdentifier: '20202020-0000-0000-0000-000000000001',
       tabs:
-        variant === 'side-column'
+        scenario === 'side-column'
           ? [
               {
+                isSystemSideEffect: false,
+                universalIdentifier: 'universal-identifier-mock',
                 __typename: 'PageLayoutTab',
                 isActive: true,
                 applicationId: '',
@@ -1680,6 +1731,8 @@ export const Catalog: CatalogStory<Story, typeof WidgetRenderer> = {
                 __typename: 'PageLayoutTab',
                 isActive: true,
                 applicationId: '',
+                universalIdentifier: 'universal-identifier-mock',
+                isSystemSideEffect: false,
                 id: 'other-tab',
                 title: 'Other Tab',
                 position: 1,
@@ -1695,6 +1748,8 @@ export const Catalog: CatalogStory<Story, typeof WidgetRenderer> = {
                 __typename: 'PageLayoutTab',
                 isActive: true,
                 applicationId: '',
+                universalIdentifier: 'universal-identifier-mock',
+                isSystemSideEffect: false,
                 id: TAB_ID_OVERVIEW,
                 title: 'Overview',
                 position: 0,
@@ -1753,8 +1808,9 @@ export const Catalog: CatalogStory<Story, typeof WidgetRenderer> = {
                 <PageLayoutContentProvider
                   value={{
                     layoutMode,
+                    presentation: 'stack',
                     tabId:
-                      variant === 'side-column'
+                      scenario === 'side-column'
                         ? 'pinned-tab'
                         : TAB_ID_OVERVIEW,
                   }}
