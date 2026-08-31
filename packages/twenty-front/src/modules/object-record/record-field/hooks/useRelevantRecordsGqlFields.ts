@@ -3,10 +3,8 @@ import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/Enriche
 import { getImageIdentifierFieldMetadataItem } from '@/object-metadata/utils/getImageIdentifierFieldMetadataItem';
 import { getLabelIdentifierFieldMetadataItem } from '@/object-metadata/utils/getLabelIdentifierFieldMetadataItem';
 import { hasObjectMetadataItemPositionField } from '@/object-metadata/utils/hasObjectMetadataItemPositionField';
-import { generateActivityTargetGqlFields } from '@/object-record/graphql/record-gql-fields/utils/generateActivityTargetGqlFields';
-import { CoreObjectNameSingular } from 'twenty-shared/types';
-
 import { generateDepthRecordGqlFieldsFromFields } from '@/object-record/graphql/record-gql-fields/utils/generateDepthRecordGqlFieldsFromFields';
+import { getJunctionObjectMetadataIds } from '@/object-record/record-field/ui/utils/junction/getJunctionObjectMetadataIds';
 import { visibleRecordFieldsComponentSelector } from '@/object-record/record-field/states/visibleRecordFieldsComponentSelector';
 import { currentRecordFiltersComponentState } from '@/object-record/record-filter/states/currentRecordFiltersComponentState';
 import { useRecordIndexContextOrThrow } from '@/object-record/record-index/contexts/RecordIndexContext';
@@ -17,12 +15,12 @@ import { filterDuplicatesById, isDefined } from 'twenty-shared/utils';
 
 type UseRecordsUsefulGqlFields = {
   objectMetadataItem: EnrichedObjectMetadataItem;
-  additionalFieldMetadataId?: string | null;
+  additionalFieldMetadataIds?: Array<string | null | undefined>;
 };
 
 export const useRelevantRecordsGqlFields = ({
   objectMetadataItem,
-  additionalFieldMetadataId,
+  additionalFieldMetadataIds = [],
 }: UseRecordsUsefulGqlFields) => {
   const visibleRecordFields = useAtomComponentSelectorValue(
     visibleRecordFieldsComponentSelector,
@@ -52,21 +50,39 @@ export const useRelevantRecordsGqlFields = ({
     )
     .filter(isDefined);
 
-  const additionalFieldMetadataItem = isDefined(additionalFieldMetadataId)
-    ? fieldMetadataItemByFieldMetadataItemId[additionalFieldMetadataId]
-    : undefined;
+  const additionalFieldMetadataItems = additionalFieldMetadataIds
+    .filter(isDefined)
+    .map(
+      (fieldMetadataId) =>
+        fieldMetadataItemByFieldMetadataItemId[fieldMetadataId],
+    )
+    .filter(isDefined);
 
   const fieldMetadataItemsToUse = [
     ...visibleRecordFieldMetadataItems,
     ...(recordFilterFields ?? []),
-    ...(isDefined(additionalFieldMetadataItem)
-      ? [additionalFieldMetadataItem]
-      : []),
+    ...additionalFieldMetadataItems,
   ].filter(filterDuplicatesById);
 
   const allDepthOneGqlFields = generateDepthRecordGqlFieldsFromFields({
     objectMetadataItems,
     fields: fieldMetadataItemsToUse,
+    depth: 1,
+  });
+
+  // Junction records are the only way to reach what they link to, so they are always
+  // fetched, whether or not the field holding them is visible.
+  const junctionObjectMetadataIds =
+    getJunctionObjectMetadataIds(objectMetadataItems);
+
+  const junctionRelationGqlFields = generateDepthRecordGqlFieldsFromFields({
+    objectMetadataItems,
+    sourceObjectMetadataItem: objectMetadataItem,
+    fields: objectMetadataItem.fields.filter((fieldMetadataItem) =>
+      junctionObjectMetadataIds.has(
+        fieldMetadataItem.relation?.targetObjectMetadata.id ?? '',
+      ),
+    ),
     depth: 1,
   });
 
@@ -77,10 +93,6 @@ export const useRelevantRecordsGqlFields = ({
 
   const hasPosition = hasObjectMetadataItemPositionField(objectMetadataItem);
 
-  const isObjectAnActivity =
-    objectMetadataItem.nameSingular === CoreObjectNameSingular.Note ||
-    objectMetadataItem.nameSingular === CoreObjectNameSingular.Task;
-
   return {
     id: true,
     ...(isDefined(labelIdentifierFieldMetadataItem)
@@ -90,19 +102,10 @@ export const useRelevantRecordsGqlFields = ({
       ? { [imageIdentifierFieldMetadataItem.name]: true }
       : {}),
     ...(hasPosition ? { position: true } : {}),
+    ...junctionRelationGqlFields,
     ...allDepthOneGqlFields,
     createdAt: true,
     updatedAt: true,
     deletedAt: true,
-    noteTargets: generateActivityTargetGqlFields({
-      activityObjectNameSingular: CoreObjectNameSingular.Note,
-      objectMetadataItems,
-      loadRelations: isObjectAnActivity ? 'relations' : 'activity',
-    }),
-    taskTargets: generateActivityTargetGqlFields({
-      activityObjectNameSingular: CoreObjectNameSingular.Task,
-      objectMetadataItems,
-      loadRelations: isObjectAnActivity ? 'relations' : 'activity',
-    }),
   };
 };

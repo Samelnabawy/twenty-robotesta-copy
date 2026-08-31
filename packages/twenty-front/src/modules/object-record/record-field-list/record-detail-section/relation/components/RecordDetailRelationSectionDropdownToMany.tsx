@@ -13,10 +13,8 @@ import { useAddNewRecordAndOpenSidePanel } from '@/object-record/record-field/ui
 import { useUpdateRelationOneToManyFieldInput } from '@/object-record/record-field/ui/meta-types/input/hooks/useUpdateRelationOneToManyFieldInput';
 import { type FieldDefinition } from '@/object-record/record-field/ui/types/FieldDefinition';
 import { type FieldRelationMetadata } from '@/object-record/record-field/ui/types/FieldMetadata';
-import { extractTargetRecordsFromJunction } from '@/object-record/record-field/ui/utils/junction/extractTargetRecordsFromJunction';
-import { getJunctionConfig } from '@/object-record/record-field/ui/utils/junction/getJunctionConfig';
+import { getJunctionRelationPickerData } from '@/object-record/record-field/ui/utils/junction/getJunctionRelationPickerData';
 import { getSourceJoinColumnName } from '@/object-record/record-field/ui/utils/junction/getSourceJoinColumnName';
-import { hasJunctionConfig } from '@/object-record/record-field/ui/utils/junction/hasJunctionConfig';
 import { MultipleRecordPicker } from '@/object-record/record-picker/multiple-record-picker/components/MultipleRecordPicker';
 import { useMultipleRecordPickerOpen } from '@/object-record/record-picker/multiple-record-picker/hooks/useMultipleRecordPickerOpen';
 import { useMultipleRecordPickerPerformSearch } from '@/object-record/record-picker/multiple-record-picker/hooks/useMultipleRecordPickerPerformSearch';
@@ -24,7 +22,6 @@ import { multipleRecordPickerPickableMorphItemsComponentState } from '@/object-r
 import { multipleRecordPickerSearchFilterComponentState } from '@/object-record/record-picker/multiple-record-picker/states/multipleRecordPickerSearchFilterComponentState';
 import { multipleRecordPickerSearchableObjectMetadataItemsComponentState } from '@/object-record/record-picker/multiple-record-picker/states/multipleRecordPickerSearchableObjectMetadataItemsComponentState';
 import { getRecordFieldCardRelationPickerDropdownId } from '@/object-record/record-show/utils/getRecordFieldCardRelationPickerDropdownId';
-import { recordStoreFamilyState } from '@/object-record/record-store/states/recordStoreFamilyState';
 import { recordStoreFamilySelector } from '@/object-record/record-store/states/selectors/recordStoreFamilySelector';
 import { type ObjectRecord } from '@/object-record/types/ObjectRecord';
 import { buildRecordLabelPayload } from '@/object-record/utils/buildRecordLabelPayload';
@@ -73,28 +70,17 @@ export const RecordDetailRelationSectionDropdownToMany = ({
     );
   }
 
-  const isJunctionRelation = hasJunctionConfig(fieldMetadataItem.settings);
-
   const relationFieldDefinition =
     fieldDefinition as FieldDefinition<FieldRelationMetadata>;
 
-  const { updateJunctionRelationFromCell, isJunctionConfigValid } =
+  const { updateJunctionRelationFromCell, junctionConfig } =
     useUpdateJunctionRelationFromCell({
       fieldMetadataItem,
       fieldDefinition: relationFieldDefinition,
       recordId,
     });
 
-  const junctionConfig =
-    isJunctionRelation && isJunctionConfigValid
-      ? getJunctionConfig({
-          settings: fieldMetadataItem.settings,
-          relationObjectMetadataId:
-            relationFieldDefinition.metadata.relationObjectMetadataId,
-          sourceObjectMetadataId: objectMetadataItem.id,
-          objectMetadataItems,
-        })
-      : null;
+  const isJunctionRelation = isDefined(junctionConfig);
 
   const firstJunctionTargetField =
     junctionConfig && !junctionConfig.isMorphRelation
@@ -113,11 +99,6 @@ export const RecordDetailRelationSectionDropdownToMany = ({
       objectNameSingular: relationObjectMetadataNameSingular,
     });
 
-  const pickerObjectMetadataItem =
-    isJunctionRelation && isDefined(junctionTargetObjectMetadata)
-      ? junctionTargetObjectMetadata
-      : relationObjectMetadataItem;
-
   const relationFieldMetadataItem = relationObjectMetadataItem.fields.find(
     ({ id }) => id === relationFieldMetadataId,
   );
@@ -135,22 +116,23 @@ export const RecordDetailRelationSectionDropdownToMany = ({
 
   const relationRecords: ObjectRecord[] = (fieldValue as ObjectRecord[]) ?? [];
 
-  const pickerRecords =
-    isJunctionRelation &&
-    isDefined(junctionConfig) &&
-    isDefined(junctionTargetObjectMetadata)
-      ? extractTargetRecordsFromJunction({
-          junctionRecords: relationRecords,
-          targetFields: junctionConfig.targetFields,
-          objectMetadataItems,
-        }).map((extracted) => ({
-          recordId: extracted.recordId,
-          objectMetadataId: extracted.objectMetadataId,
-        }))
-      : relationRecords.map((record) => ({
-          recordId: record.id,
-          objectMetadataId: pickerObjectMetadataItem.id,
-        }));
+  const { pickableMorphItems, searchableObjectMetadataItems } = isDefined(
+    junctionConfig,
+  )
+    ? getJunctionRelationPickerData({
+        junctionRecords: relationRecords,
+        targetFields: junctionConfig.targetFields,
+        objectMetadataItems,
+      })
+    : {
+        pickableMorphItems: relationRecords.map(({ id: recordId }) => ({
+          recordId,
+          objectMetadataId: relationObjectMetadataItem.id,
+          isSelected: true,
+          isMatchingSearchFilter: true,
+        })),
+        searchableObjectMetadataItems: [relationObjectMetadataItem],
+      };
 
   const dropdownId = getRecordFieldCardRelationPickerDropdownId({
     fieldDefinition,
@@ -220,16 +202,9 @@ export const RecordDetailRelationSectionDropdownToMany = ({
   });
 
   const handleOpenRelationPickerDropdown = () => {
-    const pickableMorphItems = pickerRecords.map((item) => ({
-      recordId: item.recordId,
-      objectMetadataId: item.objectMetadataId,
-      isSelected: true,
-      isMatchingSearchFilter: true,
-    }));
-
-    setMultipleRecordPickerSearchableObjectMetadataItems([
-      pickerObjectMetadataItem,
-    ]);
+    setMultipleRecordPickerSearchableObjectMetadataItems(
+      searchableObjectMetadataItems,
+    );
     setMultipleRecordPickerSearchFilter('');
     setMultipleRecordPickerPickableMorphItems(pickableMorphItems);
 
@@ -238,7 +213,7 @@ export const RecordDetailRelationSectionDropdownToMany = ({
     multipleRecordPickerPerformSearch({
       multipleRecordPickerInstanceId: dropdownId,
       forceSearchFilter: '',
-      forceSearchableObjectMetadataItems: [pickerObjectMetadataItem],
+      forceSearchableObjectMetadataItems: searchableObjectMetadataItems,
       forcePickableMorphItems: pickableMorphItems,
     });
   };
@@ -268,7 +243,7 @@ export const RecordDetailRelationSectionDropdownToMany = ({
         multipleRecordPickerPerformSearch({
           multipleRecordPickerInstanceId: dropdownId,
           forceSearchFilter: searchString,
-          forceSearchableObjectMetadataItems: [pickerObjectMetadataItem],
+          forceSearchableObjectMetadataItems: searchableObjectMetadataItems,
           forcePickableMorphItems: newMorphItems,
         });
       };
@@ -308,32 +283,14 @@ export const RecordDetailRelationSectionDropdownToMany = ({
 
         await createTargetRecord(targetPayload);
 
-        const newJunctionId = v4();
-        const createdJunction = await createJunctionRecord({
-          id: newJunctionId,
+        // The junction is already attached to the source record's field by
+        // useCreateOneRecord's post-optimistic effect; appending it here as
+        // well would render the same target twice until a reload
+        await createJunctionRecord({
+          id: v4(),
           [sourceJoinColumnName]: recordId,
           [targetJoinColumnName]: newTargetId,
         });
-
-        if (isDefined(createdJunction)) {
-          store.set(
-            recordStoreFamilyState.atomFamily(recordId),
-            (currentRecord: ObjectRecord | null | undefined) => {
-              if (!isDefined(currentRecord)) {
-                return currentRecord;
-              }
-              const currentFieldValue = currentRecord[fieldName];
-              const updatedJunctionRecords = Array.isArray(currentFieldValue)
-                ? [...currentFieldValue, createdJunction]
-                : [createdJunction];
-
-              return {
-                ...currentRecord,
-                [fieldName]: updatedJunctionRecords,
-              } as ObjectRecord;
-            },
-          );
-        }
 
         updatePickerState(newTargetId, junctionTargetObjectMetadata.id);
         return;
@@ -348,7 +305,6 @@ export const RecordDetailRelationSectionDropdownToMany = ({
       createNewRecordAndOpenSidePanel,
       createTargetRecord,
       dropdownId,
-      fieldName,
       isMorphJunction,
       isJunctionRelation,
       junctionConfig,
@@ -356,8 +312,8 @@ export const RecordDetailRelationSectionDropdownToMany = ({
       multipleRecordPickerPickableMorphItemsCallbackState,
       multipleRecordPickerPerformSearch,
       objectMetadataItem,
-      pickerObjectMetadataItem,
       recordId,
+      searchableObjectMetadataItems,
       store,
     ],
   );
@@ -371,18 +327,13 @@ export const RecordDetailRelationSectionDropdownToMany = ({
 
   const handleChange = useCallback(
     (morphItem: Parameters<typeof updateRelation>[0]) => {
-      if (isJunctionRelation && isJunctionConfigValid) {
+      if (isJunctionRelation) {
         updateJunctionRelationFromCell({ morphItem });
       } else {
         updateRelation(morphItem);
       }
     },
-    [
-      isJunctionRelation,
-      isJunctionConfigValid,
-      updateJunctionRelationFromCell,
-      updateRelation,
-    ],
+    [isJunctionRelation, updateJunctionRelationFromCell, updateRelation],
   );
 
   return (
