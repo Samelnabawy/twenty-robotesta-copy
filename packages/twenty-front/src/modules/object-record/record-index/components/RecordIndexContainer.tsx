@@ -3,11 +3,12 @@ import { styled } from '@linaria/react';
 import { RecordBoardContainer } from '@/object-record/record-board/components/RecordBoardContainer';
 import { RecordIndexTableContainer } from '@/object-record/record-index/components/RecordIndexTableContainer';
 import { recordIndexViewTypeState } from '@/object-record/record-index/states/recordIndexViewTypeState';
-import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
+import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 
 import { useRecordIndexContextOrThrow } from '@/object-record/record-index/contexts/RecordIndexContext';
 
 import { RecordIndexCalendarContainer } from '@/object-record/record-index/components/RecordIndexCalendarContainer';
+import { RecordIndexListContainer } from '@/object-record/record-index/components/RecordIndexListContainer';
 import { RecordIndexEmptyStateNotShared } from '@/object-record/record-index/components/RecordIndexEmptyStateNotShared';
 import { RecordIndexFiltersToContextStoreEffect } from '@/object-record/record-index/components/RecordIndexFiltersToContextStoreEffect';
 import { useHasCurrentViewNonReadableFields } from '@/object-record/record-index/hooks/useHasCurrentViewNonReadableFields';
@@ -30,7 +31,9 @@ const StyledContainerWithPadding = styled.div`
 `;
 
 export const RecordIndexContainer = () => {
-  const recordIndexViewType = useAtomStateValue(recordIndexViewTypeState);
+  const recordIndexViewType = useAtomComponentStateValue(
+    recordIndexViewTypeState,
+  );
 
   const { recordIndexId, objectMetadataItem, objectNameSingular } =
     useRecordIndexContextOrThrow();
@@ -63,6 +66,14 @@ export const RecordIndexContainer = () => {
             <StyledContainerWithPadding>
               <RecordIndexCalendarContainer
                 recordCalendarInstanceId={recordIndexId}
+                viewBarInstanceId={recordIndexId}
+              />
+            </StyledContainerWithPadding>
+          )}
+          {recordIndexViewType === ViewType.LIST && (
+            <StyledContainerWithPadding>
+              <RecordIndexListContainer
+                recordListInstanceId={recordIndexId}
                 viewBarInstanceId={recordIndexId}
               />
             </StyledContainerWithPadding>

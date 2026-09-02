@@ -1,9 +1,11 @@
+import { ChatReferenceChipDisplay } from '@/ai/components/ChatReferenceChipDisplay';
+import { useChatReferenceTarget } from '@/ai/hooks/useChatReferenceTarget';
 import { objectMetadataItemFamilySelector } from '@/object-metadata/states/objectMetadataItemFamilySelector';
 import { getLinkToShowPage } from '@/object-metadata/utils/getLinkToShowPage';
+import { useOpenRecordInSidePanel } from '@/side-panel/hooks/useOpenRecordInSidePanel';
 import { useAtomFamilySelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilySelectorValue';
-import { t } from '@lingui/core/macro';
 import { isNonEmptyString } from '@sniptt/guards';
-import { AvatarOrIcon, ChipVariant, LinkChip } from 'twenty-ui/data-display';
+import { AvatarOrIcon } from 'twenty-ui/data-display';
 
 type RecordLinkProps = {
   objectNameSingular: string;
@@ -23,21 +25,27 @@ export const RecordLink = ({
       objectNameType: 'singular',
     },
   );
+  const { openRecordInSidePanel } = useOpenRecordInSidePanel();
+
+  const recordPath =
+    objectMetadataItem && isNonEmptyString(recordId)
+      ? getLinkToShowPage(objectNameSingular, { id: recordId })
+      : undefined;
+  const path = isNonEmptyString(recordPath) ? recordPath : undefined;
+
+  const { to, onClick } = useChatReferenceTarget(path, () => {
+    openRecordInSidePanel({ recordId, objectNameSingular });
+  });
 
   if (!objectMetadataItem || !isNonEmptyString(recordId)) {
     return <span>{displayName}</span>;
   }
 
-  const linkToShowPage = getLinkToShowPage(objectNameSingular, {
-    id: recordId,
-  });
-
   return (
-    <LinkChip
-      label={displayName}
-      emptyLabel={t`Untitled`}
-      to={linkToShowPage}
-      variant={ChipVariant.Highlighted}
+    <ChatReferenceChipDisplay
+      displayName={displayName}
+      to={to}
+      onClick={onClick}
       leftComponent={
         <AvatarOrIcon
           placeholder={displayName}
@@ -48,22 +56,4 @@ export const RecordLink = ({
       }
     />
   );
-};
-
-export const RECORD_REFERENCE_REGEX =
-  /\[\[(?:record:)?([a-zA-Z]+):([a-f0-9-]+):([^\]]+)\]\]/g;
-
-export const parseRecordReference = (match: string) => {
-  const regex = /\[\[(?:record:)?([a-zA-Z]+):([a-f0-9-]+):([^\]]+)\]\]/;
-  const result = regex.exec(match);
-
-  if (!result) {
-    return null;
-  }
-
-  return {
-    objectNameSingular: result[1],
-    recordId: result[2],
-    displayName: result[3],
-  };
 };
