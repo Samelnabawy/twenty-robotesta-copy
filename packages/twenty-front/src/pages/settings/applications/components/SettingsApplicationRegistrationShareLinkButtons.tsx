@@ -1,9 +1,9 @@
 import { SettingsApplicationInstallPermissionValidationModal } from '@/marketplace/components/SettingsApplicationInstallPermissionValidationModal';
 import { useInstallMarketplaceAppWithPermissionValidation } from '@/marketplace/hooks/useInstallMarketplaceAppWithPermissionValidation';
+import { getMarketplaceAppDefaultRoleManifest } from '@/marketplace/utils/getMarketplaceAppDefaultRoleManifest';
 import { styled } from '@linaria/react';
 import { useLingui } from '@lingui/react/macro';
 import { useQuery } from '@apollo/client/react';
-import { type Manifest } from 'twenty-shared/application';
 import { isDefined } from 'twenty-shared/utils';
 import {
   IconArrowUpRight,
@@ -38,32 +38,23 @@ export const SettingsApplicationRegistrationShareLinkButtons = ({
 
   const { copyToClipboard } = useCopyToClipboard();
 
-  const { requestInstall, install, isInstalling, modalInstanceId } =
-    useInstallMarketplaceAppWithPermissionValidation();
-
   const installable =
     isDefined(isInstalled) && isDefined(universalIdentifier) && !isInstalled;
+
+  const { requestInstall, install, isInstalling, modalInstanceId } =
+    useInstallMarketplaceAppWithPermissionValidation({
+      universalIdentifier,
+    });
 
   const { data: detailData } = useQuery(FindMarketplaceAppDetailDocument, {
     variables: { universalIdentifier: universalIdentifier ?? '' },
     skip: !installable || !isDefined(universalIdentifier),
   });
 
-  const manifest = detailData?.findMarketplaceAppDetail?.manifest as
-    | Manifest
-    | undefined;
-  const app = manifest?.application;
-  const displayName = app?.displayName ?? '';
+  const detail = detailData?.findMarketplaceAppDetail;
+  const displayName = detail?.name ?? '';
 
-  const defaultRole = manifest?.roles?.find(
-    (r) => r.universalIdentifier === app?.defaultRoleUniversalIdentifier,
-  );
-
-  const handleInstall = async () => {
-    if (installable) {
-      await install({ universalIdentifier });
-    }
-  };
+  const defaultRole = getMarketplaceAppDefaultRoleManifest(detail);
 
   return (
     <StyledButtonGroup>
@@ -79,9 +70,9 @@ export const SettingsApplicationRegistrationShareLinkButtons = ({
           <SettingsApplicationInstallPermissionValidationModal
             modalInstanceId={modalInstanceId}
             appDisplayName={displayName}
-            appLogoUrl={app?.logoUrl}
+            appLogoUrl={detail?.logoUrl ?? undefined}
             defaultRole={defaultRole}
-            onAuthorize={handleInstall}
+            onAuthorize={install}
             isInstalling={isInstalling}
           />
         </>

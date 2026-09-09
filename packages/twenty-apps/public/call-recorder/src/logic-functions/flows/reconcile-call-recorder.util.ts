@@ -12,17 +12,21 @@ import { aggregateCallRecorderPolicyResultsByMeeting } from 'src/logic-functions
 import { buildCallRecorderPolicyResult } from 'src/logic-functions/domain/build-call-recorder-policy-result.util';
 import { cancelCallRecordingRequest } from 'src/logic-functions/flows/cancel-call-recording-request.util';
 import { computeCallRecordingIdForMeeting } from 'src/logic-functions/domain/compute-call-recording-id-for-meeting.util';
+import { isUnavailableCallRecordingStatus } from 'src/logic-functions/domain/is-unavailable-call-recording-status.util';
 import {
   createCallRecording,
   type ScheduledCallRecordingFields,
 } from 'src/logic-functions/data/create-call-recording.util';
-import { ensureCallRecorder } from 'src/logic-functions/flows/ensure-call-recorder.util';
+import { scheduleRecallBotForCallRecording } from 'src/logic-functions/flows/schedule-recall-bot-for-call-recording.util';
 import { fetchCalendarEventsByIds } from 'src/logic-functions/data/fetch-calendar-events-by-ids.util';
 import { fetchCalendarEventsByStartsAtValues } from 'src/logic-functions/data/fetch-calendar-events-by-starts-at-values.util';
+import { clearCalendarEventsRecordingOn } from 'src/logic-functions/data/clear-calendar-events-recording-on.util';
+import { markCalendarEventsRecordingOn } from 'src/logic-functions/data/mark-calendar-events-recording-on.util';
 import { findCallRecordingsByCalendarEventIds } from 'src/logic-functions/data/find-call-recordings-by-calendar-event-ids.util';
 import { findCallRecordingsByIds } from 'src/logic-functions/data/find-call-recordings-by-ids.util';
 import { getUniqueSortedIds } from 'src/logic-functions/utils/get-unique-sorted-ids.util';
 import { rescheduleCallRecordingBot } from 'src/logic-functions/flows/reschedule-call-recording-bot.util';
+import { resolveCallRecordingTitle } from 'src/logic-functions/domain/resolve-call-recording-title.util';
 import { updateCallRecording } from 'src/logic-functions/data/update-call-recording.util';
 import { type CallRecordingUpdateFields } from 'src/logic-functions/types/call-recording-update-fields.type';
 
@@ -127,6 +131,7 @@ const resolveCallRecorderPolicyResultsForMeetings = async ({
       calendarEventId: policyResult.calendarEventId,
       realMeetingKey: policyResult.realMeetingKey,
       shouldRequestBot: policyResult.shouldRequestBot,
+      callRecorderPreference: policyResult.callRecorderPreference,
     }));
   const meetingPolicyResults = aggregateCallRecorderPolicyResultsByMeeting(
     perCalendarEventPolicyResults,
@@ -147,6 +152,7 @@ const resolveCallRecorderPolicyResultsForMeetings = async ({
       shouldRequestBot: false,
       calendarEventIds: [],
       requestingCalendarEventIds: [],
+      calendarEventIdsWithRecordingOn: [],
     });
   }
 
@@ -245,12 +251,16 @@ const reconcileActiveMeeting = async ({
   )[0];
 
   if (!isUndefined(existingCallRecording)) {
-    return updatePolicyManagedCallRecording({
+    const reconciliationResult = await updatePolicyManagedCallRecording({
       client,
       existingCallRecording,
       representativeCalendarEvent,
       realMeetingKey: meetingPolicyResult.realMeetingKey,
     });
+
+    await markRequestingCalendarEventsRecordingOn(client, meetingPolicyResult);
+
+    return reconciliationResult;
   }
 
   const manualOpenCallRecording = await findManualOpenCallRecording({
@@ -267,12 +277,34 @@ const reconcileActiveMeeting = async ({
     };
   }
 
-  return createPolicyManagedCallRecording({
+  const reconciliationResult = await createPolicyManagedCallRecording({
     client,
     callRecordingId,
     representativeCalendarEvent,
     realMeetingKey: meetingPolicyResult.realMeetingKey,
   });
+
+  await markRequestingCalendarEventsRecordingOn(client, meetingPolicyResult);
+
+  return reconciliationResult;
+};
+
+const markRequestingCalendarEventsRecordingOn = async (
+  client: CoreApiClient,
+  meetingPolicyResult: CallRecorderPolicyResultForMeeting,
+): Promise<void> => {
+  try {
+    await markCalendarEventsRecordingOn(
+      client,
+      meetingPolicyResult.requestingCalendarEventIds,
+    );
+  } catch (error) {
+    console.warn(
+      `[call-recorder] failed to mark the calendar events of meeting ${meetingPolicyResult.realMeetingKey} as recording on: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
 };
 
 const updatePolicyManagedCallRecording = async ({
@@ -344,14 +376,19 @@ const createPolicyManagedCallRecording = async ({
   }
 
   // Winning the deterministic-id insert elects this run as the single writer that creates the bot.
-  await ensureCallRecorder(client, {
+  const didScheduleBot = await scheduleRecallBotForCallRecording(client, {
     callRecording: {
       id: callRecordingId,
       ...scheduledFields,
-      title: scheduledFields.title ?? undefined,
     },
     calendarEvent: representativeCalendarEvent,
   });
+
+  if (!didScheduleBot && process.env.NODE_ENV !== 'test') {
+    console.warn(
+      `[call-recorder] created callRecording ${callRecordingId}, but did not schedule a Recall bot`,
+    );
+  }
 
   return {
     action: 'CREATED',
@@ -403,24 +440,38 @@ const reconcileCanceledMeeting = async ({
     ...meetingPolicyResult.calendarEventIds,
     ...removedCalendarEventIds,
   ]);
-  const cancellableCallRecordings = (
-    await findCallRecordingsByCalendarEventIds(client, calendarEventIds)
-  ).filter(
+  const meetingCallRecordings = await findCallRecordingsByCalendarEventIds(
+    client,
+    calendarEventIds,
+  );
+  const cancellableCallRecordings = meetingCallRecordings.filter(
     (callRecording) =>
       callRecording.status === CallRecordingStatus.SCHEDULED &&
       callRecording.recordingRequestStatus ===
         CallRecordingRequestStatus.REQUESTED,
   );
 
-  if (cancellableCallRecordings.length === 0) {
-    return buildSkippedResult(meetingPolicyResult.realMeetingKey);
-  }
-
   for (const callRecording of cancellableCallRecordings) {
     await cancelCallRecordingRequest({
       client,
       callRecording,
     });
+  }
+
+  const cancellableCallRecordingIds = new Set(
+    cancellableCallRecordings.map((callRecording) => callRecording.id),
+  );
+
+  await clearRecordingOnForMeeting({
+    client,
+    meetingPolicyResult,
+    remainingCallRecordings: meetingCallRecordings.filter(
+      (callRecording) => !cancellableCallRecordingIds.has(callRecording.id),
+    ),
+  });
+
+  if (cancellableCallRecordings.length === 0) {
+    return buildSkippedResult(meetingPolicyResult.realMeetingKey);
   }
 
   return {
@@ -430,12 +481,47 @@ const reconcileCanceledMeeting = async ({
   };
 };
 
+const clearRecordingOnForMeeting = async ({
+  client,
+  meetingPolicyResult,
+  remainingCallRecordings,
+}: {
+  client: CoreApiClient;
+  meetingPolicyResult: CallRecorderPolicyResultForMeeting;
+  remainingCallRecordings: CallRecordingRecord[];
+}): Promise<void> => {
+  const hasCallRecordingOutsideThisCancellation = remainingCallRecordings.some(
+    (callRecording) =>
+      callRecording.recordingRequestStatus !==
+      CallRecordingRequestStatus.CANCELED,
+  );
+
+  if (
+    meetingPolicyResult.calendarEventIdsWithRecordingOn.length === 0 ||
+    hasCallRecordingOutsideThisCancellation
+  ) {
+    return;
+  }
+
+  try {
+    await clearCalendarEventsRecordingOn(
+      client,
+      meetingPolicyResult.calendarEventIdsWithRecordingOn,
+    );
+  } catch (error) {
+    console.warn(
+      `[call-recorder] failed to clear the recording preference of meeting ${meetingPolicyResult.realMeetingKey}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+};
+
 // startedAt/endedAt come from the webhook; calendar writes never touch them.
 const buildCalendarDrivenCallRecordingFields = (
   calendarEvent: CalendarEventRecord,
 ): Omit<ScheduledCallRecordingFields, 'status'> => ({
-  // Wire null clears a stale title when the calendar title is gone or restricted.
-  title: calendarEvent.title ?? null,
+  title: resolveCallRecordingTitle(calendarEvent),
   recordingRequestStatus: CallRecordingRequestStatus.REQUESTED,
   calendarEventId: calendarEvent.id,
 });
@@ -468,7 +554,7 @@ const canResetCallRecordingStatusToScheduled = (
   status: string | undefined,
 ): boolean =>
   status === CallRecordingStatus.SCHEDULED ||
-  status === CallRecordingStatus.FAILED;
+  isUnavailableCallRecordingStatus(status);
 
 const buildRemovedCalendarEventIdsByMeetingKey = (
   removedOccurrences: RemovedCallRecorderOccurrence[],
