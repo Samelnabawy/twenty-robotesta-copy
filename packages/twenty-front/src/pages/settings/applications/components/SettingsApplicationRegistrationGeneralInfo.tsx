@@ -1,12 +1,13 @@
 import {
   IconBox,
   IconDownload,
-  IconGitBranch,
   IconTag,
+  IconVersions,
   IconWorld,
 } from 'twenty-ui/icon';
 import { H2Title } from 'twenty-ui/typography';
 import { Trans, useLingui } from '@lingui/react/macro';
+import { useRefetchOnApplicationOperation } from '@/applications/hooks/useRefetchOnApplicationOperation';
 import {
   SettingsTableCard,
   type TableItem,
@@ -73,13 +74,13 @@ export const SettingsApplicationRegistrationGeneralInfo = ({
     },
   );
 
-  const { data: applicationSummaryData } = useQuery(
-    FindOneApplicationSummaryDocument,
-    {
+  const { data: applicationSummaryData, refetch: refetchApplicationSummary } =
+    useQuery(FindOneApplicationSummaryDocument, {
       variables: { universalIdentifier: registration.universalIdentifier },
       skip: !registration.universalIdentifier,
-    },
-  );
+    });
+
+  useRefetchOnApplicationOperation({ refetch: refetchApplicationSummary });
 
   const isApplicationInstalled = isDefined(
     applicationSummaryData?.findOneApplication,
@@ -108,28 +109,26 @@ export const SettingsApplicationRegistrationGeneralInfo = ({
       },
     ];
 
-    if (isDefined(ownerWorkspace?.displayName)) {
-      items.push({
-        Icon: IconTag,
-        label: t`Owner`,
-        value: (
-          <Chip
-            size={ChipSize.Large}
-            variant={ChipVariant.Highlighted}
-            clickable={false}
-            leftComponent={
-              <AvatarOrIcon
-                avatarType="rounded"
-                avatarUrl={getAbsoluteImageUrl(
-                  ownerWorkspace?.logo ?? undefined,
-                )}
-              />
-            }
-            label={ownerWorkspace.displayName}
-          />
-        ),
-      });
-    }
+    items.push({
+      Icon: IconTag,
+      label: t`Owner`,
+      value: isDefined(ownerWorkspace?.displayName) ? (
+        <Chip
+          size={ChipSize.Large}
+          variant={ChipVariant.Highlighted}
+          clickable={false}
+          leftComponent={
+            <AvatarOrIcon
+              avatarType="rounded"
+              avatarUrl={getAbsoluteImageUrl(ownerWorkspace?.logo ?? undefined)}
+            />
+          }
+          label={ownerWorkspace.displayName}
+        />
+      ) : (
+        <Tag color="orange">{t`Unclaimed`}</Tag>
+      ),
+    });
 
     switch (registration.sourceType) {
       case ApplicationRegistrationSourceType.NPM:
@@ -178,7 +177,7 @@ export const SettingsApplicationRegistrationGeneralInfo = ({
 
     if (isNonEmptyString(registration.latestAvailableVersion)) {
       items.push({
-        Icon: IconGitBranch,
+        Icon: IconVersions,
         label: t`Latest version`,
         value: registration.latestAvailableVersion,
       });
@@ -188,9 +187,9 @@ export const SettingsApplicationRegistrationGeneralInfo = ({
       Icon: IconDownload,
       label: t`Installed`,
       value: isApplicationInstalled ? (
-        <Tag color="green" text={t`Yes`} />
+        <Tag color="green">{t`Yes`}</Tag>
       ) : (
-        <Tag color="orange" text={t`No`} />
+        <Tag color="orange">{t`No`}</Tag>
       ),
     });
 

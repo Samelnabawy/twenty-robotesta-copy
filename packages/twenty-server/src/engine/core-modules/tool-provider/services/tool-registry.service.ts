@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { type ToolSet, jsonSchema } from 'ai';
+import { type ToolCategory } from 'twenty-shared/ai';
 import { type APP_LOCALES } from 'twenty-shared/translations';
 
 import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
@@ -31,9 +32,20 @@ export class ToolRegistryService {
     private readonly toolOutputSpillService: ToolOutputSpillService,
   ) {}
 
-  async getCatalog(context: ToolProviderContext): Promise<ToolIndexEntry[]> {
+  async getCatalog(
+    context: ToolProviderContext,
+    options?: { categories?: ToolCategory[]; excludeTools?: Set<string> },
+  ): Promise<ToolIndexEntry[]> {
+    const categorySet = options?.categories
+      ? new Set(options.categories)
+      : undefined;
+
     const results = await Promise.all(
       this.providers.map(async (provider) => {
+        if (categorySet && !categorySet.has(provider.category)) {
+          return [];
+        }
+
         if (await provider.isAvailable(context)) {
           return provider.generateDescriptors(context, {
             includeSchemas: false,
@@ -44,7 +56,9 @@ export class ToolRegistryService {
       }),
     );
 
-    return results.flat();
+    const excludeTools = options?.excludeTools;
+
+    return results.flat().filter((entry) => !excludeTools?.has(entry.name));
   }
 
   async resolveSchemas({
@@ -101,7 +115,6 @@ export class ToolRegistryService {
     return schemas;
   }
 
-  // Hydrate ToolDescriptor[] into an AI SDK ToolSet with thin dispatch closures
   hydrateToolSet(
     descriptors: ToolDescriptor[],
     context: ToolProviderContext,
@@ -159,17 +172,24 @@ export class ToolRegistryService {
       userId?: string;
       userWorkspaceId?: string;
       locale?: keyof typeof APP_LOCALES;
+      rolePermissionConfig?: RolePermissionConfig;
+      categories?: ToolCategory[];
+      excludeTools?: Set<string>;
     },
   ): Promise<ToolIndexEntry[]> {
     const context = this.buildContextFromToolContext({
       workspaceId,
       roleId,
+      rolePermissionConfig: options?.rolePermissionConfig,
       userId: options?.userId,
       userWorkspaceId: options?.userWorkspaceId,
       locale: options?.locale,
     });
 
-    return this.getCatalog(context);
+    return this.getCatalog(context, {
+      categories: options?.categories,
+      excludeTools: options?.excludeTools,
+    });
   }
 
   async getToolsByName(
@@ -336,6 +356,18 @@ export class ToolRegistryService {
     }
   }
 
+  async spillToolOutputIfTooLarge(
+    output: ToolOutput,
+    context: ToolContext,
+    toolName: string,
+  ): Promise<ToolOutput> {
+    return this.toolOutputSpillService.spillIfTooLarge(
+      output,
+      { workspaceId: context.workspaceId },
+      { toolName },
+    );
+  }
+
   // Eager loading tools by categories (MCP, workflow agent).
   // These paths need full schemas, so generate with includeSchemas: true.
   async getToolsByCategories(
@@ -395,9 +427,10 @@ export class ToolRegistryService {
   private buildContextFromToolContext(
     context: ToolContext,
   ): ToolProviderContext {
-    const rolePermissionConfig: RolePermissionConfig = {
-      unionOf: [context.roleId],
-    };
+    const rolePermissionConfig: RolePermissionConfig =
+      context.rolePermissionConfig ?? {
+        unionOf: [context.roleId],
+      };
 
     return {
       workspaceId: context.workspaceId,

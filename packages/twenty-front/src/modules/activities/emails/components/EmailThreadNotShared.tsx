@@ -10,7 +10,7 @@ const StyledContainer = styled.div<{ isCompact?: boolean }>`
   align-items: center;
   background: ${themeCssVariables.background.transparent.lighter};
   border: 1px solid ${themeCssVariables.border.color.light};
-  border-radius: 4px;
+  border-radius: ${themeCssVariables.border.radius.sm};
   color: ${themeCssVariables.font.color.tertiary};
   display: flex;
   flex: 1;
@@ -48,7 +48,7 @@ export const EmailThreadNotShared = ({
       {visibility === MessageChannelVisibility.SUBJECT && (
         <AppTooltip
           anchorSelect={`#${containerId}`}
-          content={t`Only the subject is shared`}
+          title={t`Only the subject is shared`}
           delay={TooltipDelay.mediumDelay}
           noArrow
           place="bottom"

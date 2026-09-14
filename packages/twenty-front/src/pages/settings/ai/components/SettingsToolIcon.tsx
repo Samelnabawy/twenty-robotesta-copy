@@ -7,15 +7,17 @@ import { getAbsoluteImageUrl } from '~/utils/image/getAbsoluteImageUrl';
 import { isDefined } from 'twenty-shared/utils';
 import { Avatar, getIconTileColorShades } from 'twenty-ui/data-display';
 import {
-  IconCode,
   IconEdit,
   IconPlus,
   IconSearch,
+  IconTool,
   IconTrash,
   useIcons,
   type IconComponent,
 } from 'twenty-ui/icon';
 import { ThemeContext, themeCssVariables } from 'twenty-ui/theme-constants';
+import { type SettingsAgentToolApplication } from '~/pages/settings/ai/types/SettingsAgentToolApplication';
+import { type SettingsAgentToolMarketplaceApp } from '~/pages/settings/ai/types/SettingsAgentToolMarketplaceApp';
 
 type SettingsToolIconProps = {
   icon?: string | null;
@@ -25,13 +27,9 @@ type SettingsToolIconProps = {
   marketplaceApp?: MarketplaceAppInfo;
 };
 
-type ApplicationInfo = {
-  name: string;
-};
+type ApplicationInfo = Pick<SettingsAgentToolApplication, 'name'>;
 
-type MarketplaceAppInfo = {
-  logo?: string | null;
-};
+type MarketplaceAppInfo = Pick<SettingsAgentToolMarketplaceApp, 'logoUrl'>;
 
 const getOperationIcon = (toolName: string): IconComponent | null => {
   if (toolName.startsWith('create_')) return IconPlus;
@@ -45,7 +43,7 @@ const getOperationIcon = (toolName: string): IconComponent | null => {
 
 const StyledCompositeContainer = styled.div`
   align-items: center;
-  border-radius: 4px;
+  border-radius: ${themeCssVariables.border.radius.sm};
   box-sizing: border-box;
   display: flex;
   flex-shrink: 0;
@@ -63,7 +61,7 @@ const StyledMainIconWrapper = styled.div<{
   background-color: ${({ $backgroundColor }) => $backgroundColor};
   border: ${({ $borderColor }) =>
     $borderColor ? `1px solid ${$borderColor}` : 'none'};
-  border-radius: 4px;
+  border-radius: ${themeCssVariables.border.radius.sm};
   box-sizing: border-box;
   display: flex;
   inset: 0;
@@ -74,7 +72,7 @@ const StyledMainIconWrapper = styled.div<{
 const StyledOperationOverlay = styled.div`
   align-items: center;
   background-color: ${themeCssVariables.grayScale.gray4};
-  border-radius: 4px;
+  border-radius: ${themeCssVariables.border.radius.sm};
   bottom: -5px;
   display: flex;
   height: 14px;
@@ -95,10 +93,10 @@ export const SettingsToolIcon = ({
   const { theme } = useContext(ThemeContext);
   const { objectMetadataItems } = useObjectMetadataItems();
 
-  if (isDefined(application) && isDefined(marketplaceApp?.logo)) {
+  if (isDefined(application) && isDefined(marketplaceApp?.logoUrl)) {
     return (
       <Avatar
-        avatarUrl={getAbsoluteImageUrl(marketplaceApp.logo)}
+        avatarUrl={getAbsoluteImageUrl(marketplaceApp.logoUrl)}
         placeholder={application.name}
         placeholderColorSeed={application.name}
         type="squared"
@@ -118,7 +116,7 @@ export const SettingsToolIcon = ({
     );
   }
 
-  const MainIcon = isDefined(icon) ? getIcon(icon) : IconCode;
+  const MainIcon = isDefined(icon) ? getIcon(icon) : IconTool;
   const OperationIcon = isDefined(toolName) ? getOperationIcon(toolName) : null;
 
   const objectMetadata = isDefined(objectName)

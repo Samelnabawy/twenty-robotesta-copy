@@ -145,6 +145,14 @@
               "label": "الإرشادات"
             }
           }
+        },
+        "legal": {
+          "label": "قانوني",
+          "groups": {
+            "legalHowTos": {
+              "label": "الإرشادات"
+            }
+          }
         }
       }
     },
@@ -159,6 +167,9 @@
           "groups": {
             "appsGettingStarted": {
               "label": "البدء"
+            },
+            "appsTutorial": {
+              "label": "البرنامج التعليمي"
             },
             "appsConfig": {
               "label": "التهيئة"

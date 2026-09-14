@@ -145,6 +145,14 @@
               "label": "Guide pratiche"
             }
           }
+        },
+        "legal": {
+          "label": "Legale",
+          "groups": {
+            "legalHowTos": {
+              "label": "Guide pratiche"
+            }
+          }
         }
       }
     },
@@ -159,6 +167,9 @@
           "groups": {
             "appsGettingStarted": {
               "label": "Per iniziare"
+            },
+            "appsTutorial": {
+              "label": "Tutorial"
             },
             "appsConfig": {
               "label": "Configurazione"

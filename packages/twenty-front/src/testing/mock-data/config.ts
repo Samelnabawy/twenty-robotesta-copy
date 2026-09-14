@@ -3,6 +3,7 @@ import { CaptchaDriverType, SupportDriver } from '~/generated-metadata/graphql';
 
 export const mockedClientConfig: ClientConfig = {
   aiModels: [],
+  aiModelTiers: [],
   signInPrefilled: true,
   isMultiWorkspaceEnabled: false,
   isEmailVerificationRequired: false,
@@ -49,6 +50,7 @@ export const mockedClientConfig: ClientConfig = {
     inviteTeamMaxCreditsReward: 9,
     inviteTeamCreditsRewardPerUser: 3,
     upgradeCreditsReward: 5,
+    installAppsCreditsRewardPerApp: 1,
   },
   canManageFeatureFlags: true,
   publicFeatureFlags: [],
@@ -65,4 +67,7 @@ export const mockedClientConfig: ClientConfig = {
   isCloudflareIntegrationEnabled: false,
   isClickHouseConfigured: false,
   isWorkspaceSchemaDDLLocked: false,
+  isOnboardingAiChatEnabled: false,
+  isBookCallOnboardingStepEnabled: false,
+  isCompanyEnrichmentEnabled: false,
 };

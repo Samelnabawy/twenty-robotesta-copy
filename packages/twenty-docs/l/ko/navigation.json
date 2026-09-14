@@ -145,6 +145,14 @@
               "label": "사용 방법"
             }
           }
+        },
+        "legal": {
+          "label": "법무",
+          "groups": {
+            "legalHowTos": {
+              "label": "사용 방법"
+            }
+          }
         }
       }
     },
@@ -159,6 +167,9 @@
           "groups": {
             "appsGettingStarted": {
               "label": "시작하기"
+            },
+            "appsTutorial": {
+              "label": "튜토리얼"
             },
             "appsConfig": {
               "label": "설정"

@@ -1,11 +1,12 @@
 import { Tag } from '@ui/data-display';
 import { type IconComponent } from '@ui/icon';
-import { Checkbox, CheckboxShape, CheckboxSize } from '@ui/input';
 import { type ThemeColor } from '@ui/theme';
+import { MenuItemMultiSelectCheckbox } from '@ui/navigation/MenuItem/parts/MenuItemMultiSelectCheckbox';
 import {
   StyledMenuItemBase,
   StyledMenuItemLeftContent,
 } from '@ui/navigation/MenuItem/parts/StyledMenuItemBase';
+import { isDefined } from '@ui/utilities/utils/isDefined';
 
 type MenuItemMultiSelectTagProps = {
   selected: boolean;
@@ -33,12 +34,14 @@ export const MenuItemMultiSelectTag = ({
       className={className}
     >
       <StyledMenuItemLeftContent>
-        <Checkbox
-          size={CheckboxSize.Small}
-          shape={CheckboxShape.Squared}
-          checked={selected}
+        <MenuItemMultiSelectCheckbox
+          selected={selected}
+          onSelectChange={() => onClick?.()}
+          ariaLabel={text}
         />
-        <Tag color={color} text={text} Icon={Icon} />
+        <Tag color={color} startIcon={isDefined(Icon) ? <Icon /> : undefined}>
+          {text}
+        </Tag>
       </StyledMenuItemLeftContent>
     </StyledMenuItemBase>
   );
