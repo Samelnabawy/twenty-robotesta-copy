@@ -145,6 +145,14 @@
               "label": "How-Tos"
             }
           }
+        },
+        "legal": {
+          "label": "Juridic",
+          "groups": {
+            "legalHowTos": {
+              "label": "Ghiduri practice"
+            }
+          }
         }
       }
     },
@@ -159,6 +167,9 @@
           "groups": {
             "appsGettingStarted": {
               "label": "Începeți"
+            },
+            "appsTutorial": {
+              "label": "Tutorial"
             },
             "appsConfig": {
               "label": "Configurare"

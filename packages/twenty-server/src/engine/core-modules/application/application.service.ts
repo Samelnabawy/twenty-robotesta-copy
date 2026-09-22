@@ -1,24 +1,24 @@
-import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
+import { Injectable, Logger } from '@nestjs/common';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 
 import { FileFolder } from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
-import { type QueryRunner, type Repository } from 'typeorm';
+import { type DataSource, type QueryRunner, type Repository } from 'typeorm';
 import { v4 } from 'uuid';
 
-import { ApplicationEntity } from 'src/engine/core-modules/application/application.entity';
-import {
-  ApplicationException,
-  ApplicationExceptionCode,
-} from 'src/engine/core-modules/application/application.exception';
 import { getDefaultApplicationPackageFields } from 'src/engine/core-modules/application/application-package/utils/get-default-application-package-fields.util';
 import { parseAvailablePackagesFromPackageJsonAndYarnLock } from 'src/engine/core-modules/application/application-package/utils/parse-available-packages-from-package-json-and-yarn-lock.util';
 import { ApplicationRegistrationEntity } from 'src/engine/core-modules/application/application-registration/application-registration.entity';
 import { ApplicationRegistrationSourceType } from 'src/engine/core-modules/application/application-registration/enums/application-registration-source-type.enum';
 import { ApplicationVariableEntity } from 'src/engine/core-modules/application/application-variable/application-variable.entity';
+import { ApplicationEntity } from 'src/engine/core-modules/application/application.entity';
+import {
+  ApplicationException,
+  ApplicationExceptionCode,
+} from 'src/engine/core-modules/application/application.exception';
 import { WORKSPACE_CUSTOM_APPLICATION_NAME } from 'src/engine/core-modules/application/constants/workspace-custom-application.constant';
 import { type FlatApplication } from 'src/engine/core-modules/application/types/flat-application.type';
-import { FileStorageService } from 'src/engine/core-modules/file-storage/file-storage.service';
+import { FileStorageService } from 'src/engine/core-modules/file-storage/services/file-storage.service';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import { AgentEntity } from 'src/engine/metadata-modules/ai/ai-agent/entities/agent.entity';
 import { CommandMenuItemEntity } from 'src/engine/metadata-modules/command-menu-item/entities/command-menu-item.entity';
@@ -27,6 +27,8 @@ import { FrontComponentEntity } from 'src/engine/metadata-modules/front-componen
 import { LogicFunctionEntity } from 'src/engine/metadata-modules/logic-function/logic-function.entity';
 import { logicFunctionCreateHash } from 'src/engine/metadata-modules/logic-function/utils/logic-function-create-hash.utils';
 import { ObjectMetadataEntity } from 'src/engine/metadata-modules/object-metadata/object-metadata.entity';
+import { serializeApplicationForBroadcast } from 'src/engine/core-modules/application/utils/serialize-application-for-broadcast.util';
+import { WorkspaceEventBroadcaster } from 'src/engine/subscriptions/workspace-event-broadcaster/workspace-event-broadcaster.service';
 import { InjectWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/inject-workspace-scoped-repository.decorator';
 import { WorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-repository';
 import { WorkspaceCacheService } from 'src/engine/workspace-cache/services/workspace-cache.service';
@@ -34,7 +36,11 @@ import { TWENTY_STANDARD_APPLICATION } from 'src/engine/workspace-manager/twenty
 
 @Injectable()
 export class ApplicationService {
+  private readonly logger = new Logger(ApplicationService.name);
+
   constructor(
+    @InjectDataSource()
+    private readonly coreDataSource: DataSource,
     @InjectRepository(ApplicationEntity)
     private readonly applicationRepository: Repository<ApplicationEntity>,
     @InjectRepository(ApplicationRegistrationEntity)
@@ -43,18 +49,19 @@ export class ApplicationService {
     private readonly fileStorageService: FileStorageService,
     @InjectRepository(WorkspaceEntity)
     private readonly workspaceRepository: Repository<WorkspaceEntity>,
-    @InjectRepository(LogicFunctionEntity)
-    private readonly logicFunctionRepository: Repository<LogicFunctionEntity>,
+    @InjectWorkspaceScopedRepository(LogicFunctionEntity)
+    private readonly logicFunctionRepository: WorkspaceScopedRepository<LogicFunctionEntity>,
     @InjectWorkspaceScopedRepository(AgentEntity)
     private readonly agentRepository: WorkspaceScopedRepository<AgentEntity>,
-    @InjectRepository(FrontComponentEntity)
-    private readonly frontComponentRepository: Repository<FrontComponentEntity>,
+    @InjectWorkspaceScopedRepository(FrontComponentEntity)
+    private readonly frontComponentRepository: WorkspaceScopedRepository<FrontComponentEntity>,
     @InjectWorkspaceScopedRepository(CommandMenuItemEntity)
     private readonly commandMenuItemRepository: WorkspaceScopedRepository<CommandMenuItemEntity>,
     @InjectRepository(ObjectMetadataEntity)
     private readonly objectMetadataRepository: Repository<ObjectMetadataEntity>,
-    @InjectRepository(ApplicationVariableEntity)
-    private readonly applicationVariableRepository: Repository<ApplicationVariableEntity>,
+    @InjectWorkspaceScopedRepository(ApplicationVariableEntity)
+    private readonly applicationVariableRepository: WorkspaceScopedRepository<ApplicationVariableEntity>,
+    private readonly workspaceEventBroadcaster: WorkspaceEventBroadcaster,
   ) {}
 
   async findApplicationRoleId(
@@ -165,7 +172,7 @@ export class ApplicationService {
     );
   }
 
-  async findOneApplication({
+  async findOneApplicationWithRelations({
     id,
     universalIdentifier,
     workspaceId,
@@ -203,14 +210,14 @@ export class ApplicationService {
       objects,
       applicationVariables,
     ] = await Promise.all([
-      this.logicFunctionRepository.find({
-        where: { applicationId: application.id, workspaceId },
+      this.logicFunctionRepository.find(workspaceId, {
+        where: { applicationId: application.id },
       }),
       this.agentRepository.find(workspaceId, {
         where: { applicationId: application.id },
       }),
-      this.frontComponentRepository.find({
-        where: { applicationId: application.id, workspaceId },
+      this.frontComponentRepository.find(workspaceId, {
+        where: { applicationId: application.id },
       }),
       this.commandMenuItemRepository.find(workspaceId, {
         where: { applicationId: application.id },
@@ -218,8 +225,8 @@ export class ApplicationService {
       this.objectMetadataRepository.find({
         where: { applicationId: application.id, workspaceId },
       }),
-      this.applicationVariableRepository.find({
-        where: { applicationId: application.id, workspaceId },
+      this.applicationVariableRepository.find(workspaceId, {
+        where: { applicationId: application.id },
       }),
     ]);
 
@@ -233,7 +240,7 @@ export class ApplicationService {
     return application;
   }
 
-  async findOneApplicationOrThrow({
+  async findOneApplicationWithRelationsOrThrow({
     id,
     universalIdentifier,
     workspaceId,
@@ -242,7 +249,7 @@ export class ApplicationService {
     universalIdentifier?: string;
     workspaceId: string;
   }): Promise<ApplicationEntity> {
-    const application = await this.findOneApplication({
+    const application = await this.findOneApplicationWithRelations({
       id,
       universalIdentifier,
       workspaceId,
@@ -292,6 +299,66 @@ export class ApplicationService {
         workspaceId,
       },
     });
+  }
+
+  async countInstalledWorkspacesForApplication(
+    universalIdentifier: string,
+  ): Promise<number> {
+    return this.applicationRepository
+      .createQueryBuilder('application')
+      .innerJoin('application.workspace', 'workspace')
+      .where('application.universalIdentifier = :universalIdentifier', {
+        universalIdentifier,
+      })
+      .andWhere('application.deletedAt IS NULL')
+      .andWhere('workspace.deletedAt IS NULL')
+      .getCount();
+  }
+
+  // Number of workspaces each external (non-LOCAL) application is installed in,
+  // ranked by install count. Powers the "most installed apps" gauge/leaderboard.
+  // LOCAL apps (built-in Standard/Custom) exist in every workspace and are not
+  // marketplace installs, so they are excluded to keep the ranking meaningful.
+  async countInstalledWorkspacesByApplication({
+    limit = 100,
+  }: {
+    limit?: number;
+  } = {}): Promise<
+    Array<{
+      universalIdentifier: string;
+      name: string;
+      sourceType: string;
+      installedWorkspaceCount: number;
+    }>
+  > {
+    const rows = await this.applicationRepository
+      .createQueryBuilder('application')
+      .select('application.universalIdentifier', 'universalIdentifier')
+      .addSelect('MAX(application.name)', 'name')
+      .addSelect('MAX(application.sourceType)', 'sourceType')
+      .addSelect('COUNT(*)', 'count')
+      .innerJoin('application.workspace', 'workspace')
+      .where('application.deletedAt IS NULL')
+      .andWhere('workspace.deletedAt IS NULL')
+      .andWhere('application.sourceType != :localSourceType', {
+        localSourceType: ApplicationRegistrationSourceType.LOCAL,
+      })
+      .groupBy('application.universalIdentifier')
+      .orderBy('count', 'DESC')
+      .limit(limit)
+      .getRawMany<{
+        universalIdentifier: string;
+        name: string;
+        sourceType: string;
+        count: string;
+      }>();
+
+    return rows.map((row) => ({
+      universalIdentifier: row.universalIdentifier,
+      name: row.name,
+      sourceType: row.sourceType,
+      installedWorkspaceCount: Number(row.count),
+    }));
   }
 
   async findTwentyStandardApplicationOrThrow(workspaceId: string): Promise<{
@@ -488,6 +555,7 @@ export class ApplicationService {
       sourceFile: defaultPackageFields.packageJsonContent,
       fileFolder: FileFolder.Dependencies,
       applicationUniversalIdentifier: application.universalIdentifier,
+      applicationId: application.id,
       workspaceId: application.workspaceId,
       resourcePath: 'package.json',
       settings: { isTemporaryFile: false, toDelete: false },
@@ -498,6 +566,7 @@ export class ApplicationService {
       sourceFile: defaultPackageFields.yarnLockContent,
       fileFolder: FileFolder.Dependencies,
       applicationUniversalIdentifier: application.universalIdentifier,
+      applicationId: application.id,
       workspaceId: application.workspaceId,
       resourcePath: 'yarn.lock',
       settings: { isTemporaryFile: false, toDelete: false },
@@ -528,6 +597,42 @@ export class ApplicationService {
     }
   }
 
+  private async broadcastApplicationEvent({
+    type,
+    application,
+    updatedFields,
+  }: {
+    type: 'created' | 'updated' | 'deleted';
+    application: ApplicationEntity;
+    updatedFields?: string[];
+  }): Promise<void> {
+    const serializedApplication = serializeApplicationForBroadcast(application);
+
+    try {
+      await this.workspaceEventBroadcaster.broadcast({
+        workspaceId: application.workspaceId,
+        events: [
+          {
+            type,
+            entityName: 'application',
+            recordId: application.id,
+            properties: {
+              ...(isDefined(updatedFields) ? { updatedFields } : {}),
+              ...(type === 'deleted'
+                ? { before: serializedApplication }
+                : { after: serializedApplication }),
+            },
+          },
+        ],
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Failed to broadcast ${type} event for application ${application.universalIdentifier} in workspace ${application.workspaceId}`,
+        error,
+      );
+    }
+  }
+
   async create(
     data: Partial<ApplicationEntity> & { workspaceId: string },
     queryRunner?: QueryRunner,
@@ -544,6 +649,11 @@ export class ApplicationService {
       'flatApplicationMaps',
     ]);
 
+    await this.broadcastApplicationEvent({
+      type: 'created',
+      application: savedApplication,
+    });
+
     return savedApplication;
   }
 
@@ -553,13 +663,18 @@ export class ApplicationService {
       workspaceId: string;
     },
   ): Promise<ApplicationEntity> {
-    await this.applicationRepository.update({ id }, data);
+    await this.applicationRepository.update(
+      { id, workspaceId: data.workspaceId },
+      data,
+    );
 
     await this.workspaceCacheService.invalidateAndRecompute(data.workspaceId, [
       'flatApplicationMaps',
     ]);
 
-    const updatedApplication = await this.findById(id);
+    const updatedApplication = await this.applicationRepository.findOne({
+      where: { id, workspaceId: data.workspaceId },
+    });
 
     if (!isDefined(updatedApplication)) {
       throw new ApplicationException(
@@ -567,6 +682,14 @@ export class ApplicationService {
         ApplicationExceptionCode.APPLICATION_NOT_FOUND,
       );
     }
+
+    await this.broadcastApplicationEvent({
+      type: 'updated',
+      application: updatedApplication,
+      updatedFields: Object.keys(data).filter(
+        (field) => field !== 'workspaceId',
+      ),
+    });
 
     return updatedApplication;
   }
@@ -584,15 +707,54 @@ export class ApplicationService {
       );
     }
 
-    await this.fileStorageService.deleteApplicationFiles({
-      workspaceId,
-      applicationUniversalIdentifier: universalIdentifier,
-    });
+    const queryRunner = this.coreDataSource.createQueryRunner();
 
-    await this.applicationRepository.delete({
-      universalIdentifier,
-      workspaceId,
-    });
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+
+    try {
+      await queryRunner.manager.update(
+        ApplicationEntity,
+        { id: application.id },
+        { packageJsonFileId: null, yarnLockFileId: null },
+      );
+
+      await this.fileStorageService.deleteApplicationFileRows({
+        applicationId: application.id,
+        workspaceId,
+        queryRunner,
+      });
+
+      await queryRunner.manager.delete(ApplicationEntity, {
+        universalIdentifier,
+        workspaceId,
+      });
+
+      await queryRunner.commitTransaction();
+    } catch (error) {
+      if (queryRunner.isTransactionActive) {
+        await queryRunner.rollbackTransaction();
+        await this.fileStorageService.invalidateStorageStock({
+          workspaceId,
+          applicationId: application.id,
+        });
+      }
+
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
+
+    try {
+      await this.fileStorageService.deleteApplicationFilesFromStorage({
+        workspaceId,
+        applicationUniversalIdentifier: universalIdentifier,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Failed to delete storage folder for application ${universalIdentifier} in workspace ${workspaceId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
 
     await this.workspaceCacheService.invalidateAndRecompute(workspaceId, [
       'flatApplicationMaps',
@@ -602,5 +764,10 @@ export class ApplicationService {
       workspaceId,
       ALL_FLAT_ENTITY_MAPS_PROPERTIES,
     );
+
+    await this.broadcastApplicationEvent({
+      type: 'deleted',
+      application,
+    });
   }
 }

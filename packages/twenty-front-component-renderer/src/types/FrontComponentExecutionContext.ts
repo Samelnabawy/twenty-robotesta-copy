@@ -1,3 +1,6 @@
+import { type AppLocale } from 'twenty-shared/translations';
+import { type FrontComponentToolCall } from 'twenty-sdk/front-component';
+
 export type FrontComponentExecutionContext = {
   frontComponentId: string;
   userId: string | null;
@@ -7,7 +10,10 @@ export type FrontComponentExecutionContext = {
   recordId: string | null;
   /** All selected record IDs */
   selectedRecordIds: string[];
+  timelineActivityId: string | null;
   /** Resolved color scheme of the host UI ('System' is already resolved) */
   colorScheme: 'light' | 'dark';
-  locale?: string;
+  locale?: AppLocale;
+  /** Set when the component renders an AI chat tool call */
+  toolCall?: FrontComponentToolCall;
 };

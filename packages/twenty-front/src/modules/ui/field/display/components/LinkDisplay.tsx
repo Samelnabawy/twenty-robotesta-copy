@@ -1,5 +1,5 @@
 import { isNonEmptyString } from '@sniptt/guards';
-import { RoundedLink, SocialLink } from 'twenty-ui/navigation';
+import { RoundedLink, SocialLink } from 'twenty-ui/primitives/navigation';
 import { checkUrlType } from '~/utils/checkUrlType';
 import { isSocialLinkType } from '~/utils/isSocialLinkType';
 import { getSafeUrl } from 'twenty-shared/utils';
@@ -24,7 +24,7 @@ export const LinkDisplay = ({ value }: LinkDisplayProps) => {
   const type = checkUrlType(absoluteUrl);
 
   if (isSocialLinkType(type)) {
-    return <SocialLink href={absoluteUrl} type={type} label={displayedValue} />;
+    return <SocialLink href={absoluteUrl} type={type} label={value.label} />;
   }
 
   return <RoundedLink href={absoluteUrl} label={displayedValue} />;

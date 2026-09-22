@@ -145,6 +145,14 @@
               "label": "ハウツー"
             }
           }
+        },
+        "legal": {
+          "label": "法務",
+          "groups": {
+            "legalHowTos": {
+              "label": "ハウツー"
+            }
+          }
         }
       }
     },
@@ -159,6 +167,9 @@
           "groups": {
             "appsGettingStarted": {
               "label": "始めに"
+            },
+            "appsTutorial": {
+              "label": "チュートリアル"
             },
             "appsConfig": {
               "label": "設定"

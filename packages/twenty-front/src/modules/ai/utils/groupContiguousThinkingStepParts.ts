@@ -1,11 +1,14 @@
 import { type ExtendedUIMessagePart } from 'twenty-shared/ai';
 
 import { type AssistantMessageRenderItem } from '@/ai/utils/assistantMessageRenderItem';
+import { isAskQuestionsToolPart } from '@/ai/utils/isAskQuestionsToolPart';
 import { isThinkingStepPart } from '@/ai/utils/isThinkingStepPart';
 import { type ThinkingStepPart } from '@/ai/utils/thinkingStepPart';
 
 export const groupContiguousThinkingStepParts = (
   parts: ExtendedUIMessagePart[],
+  shouldRenderStandalone: (part: ExtendedUIMessagePart) => boolean = () =>
+    false,
 ): AssistantMessageRenderItem[] => {
   const renderItems: AssistantMessageRenderItem[] = [];
   let currentThinkingParts: ThinkingStepPart[] = [];
@@ -25,7 +28,11 @@ export const groupContiguousThinkingStepParts = (
       continue;
     }
 
-    if (isThinkingStepPart(part)) {
+    if (
+      isThinkingStepPart(part) &&
+      !isAskQuestionsToolPart(part) &&
+      !shouldRenderStandalone(part)
+    ) {
       currentThinkingParts.push(part);
       continue;
     }

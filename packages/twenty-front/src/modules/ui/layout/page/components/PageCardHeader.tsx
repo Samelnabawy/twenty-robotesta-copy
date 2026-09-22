@@ -1,5 +1,7 @@
+import { APP_HEADER_HEIGHT } from '@/ui/layout/constants/AppHeaderHeight';
 import { useNavigationDrawerExpanded } from '@/navigation/hooks/useNavigationDrawerExpanded';
-import { SIDE_PANEL_TOP_BAR_HEIGHT } from '@/side-panel/constants/SidePanelTopBarHeight';
+import { useWorkspaceSurface } from '@/ui/layout/hooks/useWorkspaceSurface';
+import { useWorkspaceSurfaceHeaderPortal } from '@/ui/layout/hooks/useWorkspaceSurfaceHeaderPortal';
 import {
   Breadcrumb,
   type BreadcrumbProps,
@@ -9,6 +11,7 @@ import { NavigationDrawerCollapseButton } from '@/ui/navigation/navigation-drawe
 import { useIsMobile } from '@/ui/utilities/responsive/hooks/useIsMobile';
 import { styled } from '@linaria/react';
 import { type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { isDefined } from 'twenty-shared/utils';
 import { themeCssVariables } from 'twenty-ui/theme-constants';
 
@@ -31,8 +34,10 @@ const StyledHeader = styled.div<{ centerTitle?: boolean }>`
   column-gap: ${themeCssVariables.spacing[2]};
   display: grid;
   grid-template-columns: ${({ centerTitle }) =>
-    centerTitle ? 'minmax(0, 1fr) auto minmax(0, 1fr)' : 'minmax(0, 1fr) auto'};
-  min-height: ${SIDE_PANEL_TOP_BAR_HEIGHT}px;
+    centerTitle
+      ? 'minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr)'
+      : 'minmax(0, auto) minmax(min-content, 1fr)'};
+  min-height: ${APP_HEADER_HEIGHT}px;
   padding: 0 ${themeCssVariables.spacing[3]};
   width: 100%;
 `;
@@ -61,8 +66,9 @@ const StyledTitle = styled.div<{ titleColor?: string }>`
 const StyledCenteredTitle = styled(StyledTitle)`
   grid-column: 2;
   justify-content: center;
-  justify-self: center;
+  justify-self: stretch;
   max-width: 100%;
+  min-width: 0;
   overflow: hidden;
 `;
 
@@ -73,8 +79,19 @@ const StyledRight = styled.div<{ centerTitle?: boolean }>`
   grid-column: ${({ centerTitle }) => (centerTitle ? 3 : 2)};
   justify-content: flex-end;
   justify-self: end;
-  min-width: 0;
   width: 100%;
+`;
+
+const StyledSurfaceTitle = styled(StyledTitle)`
+  overflow: hidden;
+  width: 100%;
+`;
+
+const StyledSurfaceActions = styled.div`
+  align-items: center;
+  display: flex;
+  flex-shrink: 0;
+  gap: ${themeCssVariables.spacing[2]};
 `;
 
 export const PageCardHeader = ({
@@ -89,9 +106,10 @@ export const PageCardHeader = ({
 }: PageCardHeaderProps) => {
   const isMobile = useIsMobile();
   const isNavigationDrawerExpanded = useNavigationDrawerExpanded();
+  const workspaceSurface = useWorkspaceSurface();
+  const workspaceSurfaceHeaderPortal = useWorkspaceSurfaceHeaderPortal();
 
-  const hasTitleContent =
-    !isMobile && (isDefined(icon) || isDefined(title) || isDefined(tag));
+  const hasTitleContent = isDefined(icon) || isDefined(title) || isDefined(tag);
   const shouldCenterTitle = centerTitle && hasTitleContent;
 
   const titleContent = (
@@ -102,10 +120,43 @@ export const PageCardHeader = ({
     </>
   );
 
+  const surfaceTitleContent = isDefined(breadcrumb) ? (
+    breadcrumb
+  ) : hasTitleContent ? (
+    titleContent
+  ) : isDefined(links) ? (
+    <Breadcrumb links={links} />
+  ) : null;
+
+  if (workspaceSurface.type === 'side-panel') {
+    return (
+      <>
+        {isDefined(workspaceSurfaceHeaderPortal.title) &&
+          isDefined(surfaceTitleContent) &&
+          createPortal(
+            <StyledSurfaceTitle titleColor={titleColor}>
+              {surfaceTitleContent}
+            </StyledSurfaceTitle>,
+            workspaceSurfaceHeaderPortal.title,
+          )}
+        {isDefined(workspaceSurfaceHeaderPortal.actions) &&
+          isDefined(actionButton) &&
+          createPortal(
+            <StyledSurfaceActions
+              data-click-outside-id={PAGE_ACTION_CONTAINER_CLICK_OUTSIDE_ID}
+            >
+              {actionButton}
+            </StyledSurfaceActions>,
+            workspaceSurfaceHeaderPortal.actions,
+          )}
+      </>
+    );
+  }
+
   return (
     <StyledHeader centerTitle={shouldCenterTitle}>
       <StyledLeft>
-        {!isNavigationDrawerExpanded && (
+        {!isMobile && !isNavigationDrawerExpanded && (
           <NavigationDrawerCollapseButton direction="right" />
         )}
         {isDefined(breadcrumb)
