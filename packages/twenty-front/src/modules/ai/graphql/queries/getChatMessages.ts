@@ -6,6 +6,7 @@ export const GET_CHAT_MESSAGES = gql`
       id
       threadId
       turnId
+      senderUserWorkspaceId
       role
       status
       createdAt
@@ -42,6 +43,10 @@ export const GET_CHAT_MESSAGES = gql`
     chatStreamCatchupChunks(threadId: $threadId) {
       chunks
       maxSeq
+      error {
+        code
+        message
+      }
     }
   }
 `;

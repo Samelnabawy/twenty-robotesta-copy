@@ -112,6 +112,7 @@ describe('McpCoreController', () => {
         mockUser,
         mockUserWorkspaceId,
         undefined,
+        undefined,
         mockRes,
       );
 
@@ -122,6 +123,7 @@ describe('McpCoreController', () => {
           userId: mockUser.id,
           userWorkspaceId: mockUserWorkspaceId,
           apiKey: mockApiKey,
+          application: undefined,
         },
       );
       expect(result).toEqual(mockResponse);
@@ -158,6 +160,7 @@ describe('McpCoreController', () => {
         mockUser,
         mockUserWorkspaceId,
         undefined,
+        undefined,
         mockRes,
       );
 
@@ -168,6 +171,7 @@ describe('McpCoreController', () => {
           userId: mockUser.id,
           userWorkspaceId: mockUserWorkspaceId,
           apiKey: mockApiKey,
+          application: undefined,
         },
       );
       expect(result).toEqual(mockResponse);
@@ -203,6 +207,7 @@ describe('McpCoreController', () => {
         mockUser,
         mockUserWorkspaceId,
         undefined,
+        undefined,
         mockRes,
       );
 
@@ -213,6 +218,7 @@ describe('McpCoreController', () => {
           userId: mockUser.id,
           userWorkspaceId: mockUserWorkspaceId,
           apiKey: mockApiKey,
+          application: undefined,
         },
       );
       expect(result).toEqual(mockResponse);
@@ -232,6 +238,7 @@ describe('McpCoreController', () => {
         mockApiKey,
         mockUser,
         mockUserWorkspaceId,
+        undefined,
         undefined,
         mockRes,
       );
@@ -263,6 +270,7 @@ describe('McpCoreController', () => {
         mockRequest,
         mockWorkspace,
         mockApiKey,
+        undefined,
         undefined,
         undefined,
         undefined,
@@ -306,11 +314,11 @@ describe('McpCoreController', () => {
         mockApiKey,
         mockUser,
         mockUserWorkspaceId,
+        undefined,
         'application/json, text/event-stream',
         mockRes,
       );
 
-      // SSE path returns nothing — response is written directly
       expect(result).toBeUndefined();
       expect(mockRes.setHeader).toHaveBeenCalledWith(
         'Content-Type',
@@ -332,7 +340,6 @@ describe('McpCoreController', () => {
         `event: message\ndata: ${JSON.stringify(mockResponse)}\n\n`,
       );
       expect(mockRes.end).toHaveBeenCalled();
-      // sseWriter callback should be passed to protocol service
       expect(mcpProtocolService.handleMCPCoreQuery).toHaveBeenCalledWith(
         mockRequest,
         {
@@ -340,6 +347,7 @@ describe('McpCoreController', () => {
           userId: mockUser.id,
           userWorkspaceId: mockUserWorkspaceId,
           apiKey: mockApiKey,
+          application: undefined,
         },
         expect.any(Function),
       );
@@ -366,6 +374,7 @@ describe('McpCoreController', () => {
         mockApiKey,
         mockUser,
         mockUserWorkspaceId,
+        undefined,
         'application/json',
         mockRes,
       );
@@ -390,6 +399,7 @@ describe('McpCoreController', () => {
         mockApiKey,
         mockUser,
         mockUserWorkspaceId,
+        undefined,
         'application/json, text/event-stream',
         mockRes,
       );

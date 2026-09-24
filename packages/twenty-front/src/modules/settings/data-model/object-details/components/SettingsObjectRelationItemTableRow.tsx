@@ -1,22 +1,23 @@
+import { isDDLLockedState } from '@/client-config/states/isDDLLockedState';
 import { useDeleteOneFieldMetadataItem } from '@/object-metadata/hooks/useDeleteOneFieldMetadataItem';
 import { useFieldMetadataItem } from '@/object-metadata/hooks/useFieldMetadataItem';
 import { useGetIsMetadataItemCustom } from '@/object-metadata/hooks/useGetIsMetadataItemCustom';
 import { useGetRelationMetadata } from '@/object-metadata/hooks/useGetRelationMetadata';
-import { type FieldMetadataItem } from '@/object-metadata/types/FieldMetadataItem';
 import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
-import { isDDLLockedState } from '@/client-config/states/isDDLLockedState';
+import { type FieldMetadataItem } from '@/object-metadata/types/FieldMetadataItem';
 import { isObjectMetadataReadOnly } from '@/object-record/read-only/utils/isObjectMetadataReadOnly';
 import { SettingsItemTypeTag } from '@/settings/components/SettingsItemTypeTag';
 import { SettingsNameCellSecondaryLabel } from '@/settings/components/SettingsNameCellSecondaryLabel';
+import { SettingsTextLink } from '@/settings/components/SettingsTextLink';
 import { RELATION_TYPES } from '@/settings/data-model/constants/RelationTypes';
 import { SettingsObjectFieldInactiveActionDropdown } from '@/settings/data-model/object-details/components/SettingsObjectFieldDisabledActionDropdown';
 import { TableCell } from '@/ui/layout/table/components/TableCell';
 import { TableRow } from '@/ui/layout/table/components/TableRow';
-import { styled } from '@linaria/react';
+import { UndecoratedLink } from '@/ui/navigation/link/components/UndecoratedLink/UndecoratedLink';
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
+import { styled } from '@linaria/react';
 import { useLingui } from '@lingui/react/macro';
-import { useContext, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { type MouseEvent, useContext, useMemo } from 'react';
 import { FieldMetadataType, SettingsPath } from 'twenty-shared/types';
 import { getSettingsPath, isDefined } from 'twenty-shared/utils';
 import {
@@ -24,7 +25,6 @@ import {
   IconRelationManyToMany,
   useIcons,
 } from 'twenty-ui/icon';
-import { UndecoratedLink } from 'twenty-ui/navigation';
 import { ThemeContext, themeCssVariables } from 'twenty-ui/theme-constants';
 import { useNavigateSettings } from '~/hooks/useNavigateSettings';
 
@@ -61,27 +61,6 @@ const StyledRelationType = styled.div`
   display: flex;
   font-size: ${themeCssVariables.font.size.sm};
   gap: ${themeCssVariables.spacing[1]};
-`;
-
-const StyledLinkContainer = styled.div`
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-
-  > a {
-    color: ${themeCssVariables.font.color.primary};
-    overflow: hidden;
-    text-decoration: underline;
-    text-decoration-color: ${themeCssVariables.border.color.strong};
-    text-overflow: ellipsis;
-    text-underline-offset: 2px;
-    white-space: nowrap;
-
-    &:hover {
-      color: ${themeCssVariables.color.blue};
-      text-decoration-color: ${themeCssVariables.color.blue};
-    }
-  }
 `;
 
 export const SettingsObjectRelationItemTableRow = ({
@@ -191,17 +170,17 @@ export const SettingsObjectRelationItemTableRow = ({
         )}
         <StyledNameContainer>
           {isRelatedObjectLinkable ? (
-            <StyledLinkContainer>
-              <Link
-                to={getSettingsPath(SettingsPath.ObjectDetail, {
-                  objectNamePlural: relationObjectMetadataItem.namePlural,
-                })}
-                onClick={(event) => event.stopPropagation()}
-                title={targetObjectLabel}
-              >
-                {targetObjectLabel}
-              </Link>
-            </StyledLinkContainer>
+            <SettingsTextLink
+              to={getSettingsPath(SettingsPath.ObjectDetail, {
+                objectNamePlural: relationObjectMetadataItem.namePlural,
+              })}
+              onClick={(event: MouseEvent<HTMLAnchorElement>) =>
+                event.stopPropagation()
+              }
+              title={targetObjectLabel}
+            >
+              {targetObjectLabel}
+            </SettingsTextLink>
           ) : (
             <StyledNameLabel title={targetObjectLabel}>
               {targetObjectLabel}

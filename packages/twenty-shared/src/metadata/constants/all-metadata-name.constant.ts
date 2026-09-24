@@ -30,4 +30,8 @@ export const ALL_METADATA_NAME = {
   applicationVariable: 'applicationVariable',
   connectionProvider: 'connectionProvider',
   searchFieldMetadata: 'searchFieldMetadata',
+  timelineActivityType: 'timelineActivityType',
+  settingsMenuItem: 'settingsMenuItem',
+  workflow: 'workflow',
+  workflowVersion: 'workflowVersion',
 } as const;
