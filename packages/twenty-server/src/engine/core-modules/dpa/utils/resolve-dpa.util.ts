@@ -13,7 +13,7 @@ import {
   type DpaResolveContext,
   type ResolvedDpa,
   type ResolvedDpaBlock,
-} from 'src/engine/core-modules/dpa/types/dpa.types';
+} from 'src/engine/core-modules/dpa/types/dpa.type';
 import { type SubprocessorList } from 'src/engine/core-modules/dpa/types/subprocessor.type';
 
 const MERGE_FIELD_PATTERN = /\{\{([A-Z_]+)\}\}/g;
@@ -61,6 +61,12 @@ const buildExecutionBlocks = (
       text: '',
       label: `Processor — ${values.PROCESSOR_ENTITY}`,
       value: `Signed on behalf of ${values.PROCESSOR_ENTITY} (pre-signed by Twenty)\nName: ${TWENTY_PRESIGNED_SIGNATORY.name}\nTitle: ${TWENTY_PRESIGNED_SIGNATORY.title}`,
+    },
+    {
+      kind: 'signatureField',
+      text: '',
+      label: `EU Affiliate — ${values.EU_AFFILIATE_ENTITY}`,
+      value: `Signed on behalf of ${values.EU_AFFILIATE_ENTITY} (pre-signed by Twenty)\nName: ${TWENTY_PRESIGNED_SIGNATORY.name}\nTitle: ${TWENTY_PRESIGNED_SIGNATORY.title}`,
     },
     {
       kind: 'signatureField',

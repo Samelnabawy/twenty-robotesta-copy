@@ -2,13 +2,14 @@ import React, { useMemo } from 'react';
 
 import { getFieldLinkDefinedLinks } from '@/object-record/record-field/ui/meta-types/input/utils/getFieldLinkDefinedLinks';
 import { type FieldLinksValue } from '@/object-record/record-field/ui/types/FieldMetadata';
+import { SocialLink } from '@/ui/field/display/components/SocialLink/SocialLink';
 import { ExpandableList } from '@/ui/layout/expandable-list/components/ExpandableList';
 import {
   getAbsoluteUrlOrThrow,
   getUrlHostnameOrThrow,
   isDefined,
 } from 'twenty-shared/utils';
-import { RoundedLink, SocialLink } from 'twenty-ui/navigation';
+import { RoundedLink } from 'twenty-ui/components';
 import { checkUrlType } from '~/utils/checkUrlType';
 import { isSocialLinkType } from '~/utils/isSocialLinkType';
 
@@ -35,7 +36,8 @@ export const LinksDisplay = ({ value, onLinkClick }: LinksDisplayProps) => {
       }
       return {
         url: absoluteUrl,
-        label: label || hostname,
+        label,
+        displayLabel: label || hostname,
         type: checkUrlType(absoluteUrl),
       };
     });
@@ -43,7 +45,7 @@ export const LinksDisplay = ({ value, onLinkClick }: LinksDisplayProps) => {
 
   return (
     <ExpandableList>
-      {links.map(({ url, label, type }, index) =>
+      {links.map(({ url, label, displayLabel, type }, index) =>
         isSocialLinkType(type) ? (
           <SocialLink
             key={index}
@@ -56,7 +58,7 @@ export const LinksDisplay = ({ value, onLinkClick }: LinksDisplayProps) => {
           <RoundedLink
             key={index}
             href={url}
-            label={label}
+            label={displayLabel}
             onClick={(event) => onLinkClick?.(url, event)}
           />
         ),

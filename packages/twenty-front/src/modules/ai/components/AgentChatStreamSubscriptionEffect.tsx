@@ -9,8 +9,8 @@ import { useEnsureAgentChatThreadExistsForDraft } from '@/ai/hooks/useEnsureAgen
 import { useEnsureAgentChatThreadIdForSend } from '@/ai/hooks/useEnsureAgentChatThreadIdForSend';
 import { agentChatDisplayedThreadState } from '@/ai/states/agentChatDisplayedThreadState';
 import { agentChatFetchedMessagesComponentFamilyState } from '@/ai/states/agentChatFetchedMessagesComponentFamilyState';
+import { agentChatIsAwaitingFirstChunkComponentFamilyState } from '@/ai/states/agentChatIsAwaitingFirstChunkComponentFamilyState';
 import { agentChatIsAwaitingPersistedRefetchComponentFamilyState } from '@/ai/states/agentChatIsAwaitingPersistedRefetchComponentFamilyState';
-import { agentChatIsInitialScrollPendingOnThreadChangeState } from '@/ai/states/agentChatIsInitialScrollPendingOnThreadChangeState';
 import { agentChatIsLoadingState } from '@/ai/states/agentChatIsLoadingState';
 import { agentChatIsStreamingComponentFamilyState } from '@/ai/states/agentChatIsStreamingComponentFamilyState';
 import { agentChatMessagesComponentFamilyState } from '@/ai/states/agentChatMessagesComponentFamilyState';
@@ -68,16 +68,17 @@ export const AgentChatStreamSubscriptionEffect = () => {
     { threadId: currentAiChatThread },
   );
 
+  const agentChatIsAwaitingFirstChunk = useAtomComponentFamilyStateValue(
+    agentChatIsAwaitingFirstChunkComponentFamilyState,
+    { threadId: currentAiChatThread },
+  );
+
   const agentChatDisplayedThread = useAtomStateValue(
     agentChatDisplayedThreadState,
   );
 
   const setAgentChatDisplayedThread = useSetAtomState(
     agentChatDisplayedThreadState,
-  );
-
-  const setAgentChatIsInitialScrollPendingOnThreadChange = useSetAtomState(
-    agentChatIsInitialScrollPendingOnThreadChangeState,
   );
 
   useEffect(() => {
@@ -87,27 +88,33 @@ export const AgentChatStreamSubscriptionEffect = () => {
 
     const isThreadSwitch = currentAiChatThread !== agentChatDisplayedThread;
 
-    if (!isThreadSwitch && agentChatIsAwaitingPersistedRefetch) {
+    if (
+      !isThreadSwitch &&
+      (agentChatIsAwaitingPersistedRefetch || agentChatIsAwaitingFirstChunk)
+    ) {
+      return;
+    }
+
+    if (isThreadSwitch && agentChatIsAwaitingFirstChunk) {
+      setAgentChatDisplayedThread(currentAiChatThread);
+
       return;
     }
 
     setAgentChatMessages(agentChatFetchedMessages);
 
     if (isThreadSwitch) {
-      if (agentChatFetchedMessages.length > 0) {
-        setAgentChatIsInitialScrollPendingOnThreadChange(true);
-      }
       setAgentChatDisplayedThread(currentAiChatThread);
     }
   }, [
     agentChatFetchedMessages,
     agentChatIsStreaming,
     agentChatIsAwaitingPersistedRefetch,
+    agentChatIsAwaitingFirstChunk,
     setAgentChatMessages,
     currentAiChatThread,
     agentChatDisplayedThread,
     setAgentChatDisplayedThread,
-    setAgentChatIsInitialScrollPendingOnThreadChange,
   ]);
 
   const setAgentChatIsLoading = useSetAtomState(agentChatIsLoadingState);

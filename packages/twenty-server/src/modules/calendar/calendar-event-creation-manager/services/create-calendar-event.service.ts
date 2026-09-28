@@ -11,7 +11,7 @@ import {
 } from 'src/modules/calendar/calendar-event-creation-manager/exceptions/calendar-event-creation.exception';
 import { CalendarSaveEventsService } from 'src/modules/calendar/calendar-event-import-manager/services/calendar-save-events.service';
 import { type ComposedCalendarEvent } from 'src/modules/calendar/calendar-event-creation-manager/types/composed-calendar-event.type';
-import { type FetchedCalendarEvent } from 'src/modules/calendar/common/types/fetched-calendar-event';
+import { type FetchedCalendarEvent } from 'src/modules/calendar/common/types/fetched-calendar-event.type';
 
 @Injectable()
 export class CreateCalendarEventService {
@@ -58,18 +58,23 @@ export class CreateCalendarEventService {
     createdEvent: FetchedCalendarEvent,
     data: ComposedCalendarEvent,
     workspaceId: string,
-  ): Promise<void> {
+  ): Promise<string | null> {
     try {
-      await this.calendarSaveEventsService.saveCalendarEventsAndEnqueueContactCreationJob(
-        [createdEvent],
-        data.calendarChannel,
-        data.connectedAccount,
-        workspaceId,
-      );
+      const { calendarEventIds } =
+        await this.calendarSaveEventsService.saveCalendarEventsAndEnqueueContactCreationJob(
+          [createdEvent],
+          data.calendarChannel,
+          data.connectedAccount,
+          workspaceId,
+        );
+
+      return calendarEventIds[0] ?? null;
     } catch (persistenceError) {
       this.logger.warn(
         `Failed to persist created calendar event (sync will recover): ${persistenceError}`,
       );
+
+      return null;
     }
   }
 }

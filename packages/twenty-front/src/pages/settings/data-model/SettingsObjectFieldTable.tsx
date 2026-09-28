@@ -1,34 +1,33 @@
 import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
 import { isHiddenSystemField } from '@/object-metadata/utils/isHiddenSystemField';
-import { TableRow } from '@/ui/layout/table/components/TableRow';
+import { StyledSettingsDataModelTableBodyContainer } from '@/settings/data-model/components/SettingsDataModelTableBodyContainer';
 import {
   OBJECT_FIELD_TABLE_ROW_GRID_TEMPLATE_COLUMNS,
   SettingsObjectFieldItemTableRow,
 } from '@/settings/data-model/object-details/components/SettingsObjectFieldItemTableRow';
-import { StyledSettingsDataModelTableBodyContainer } from '@/settings/data-model/components/SettingsDataModelTableBodyContainer';
+import { useMostlyEmptyFieldMetadataIds } from '@/settings/data-model/object-details/hooks/useMostlyEmptyFieldMetadataIds';
 import { settingsObjectFieldsFamilyState } from '@/settings/data-model/object-details/states/settingsObjectFieldsFamilyState';
-import { Dropdown } from '@/ui/layout/dropdown/components/Dropdown';
+import { DropdownRoot } from '@/ui/layout/dropdown/components/DropdownRoot';
 import { DropdownContent } from '@/ui/layout/dropdown/components/DropdownContent';
-import { DropdownMenuItemsContainer } from '@/ui/layout/dropdown/components/DropdownMenuItemsContainer';
 import { SortableTableHeader } from '@/ui/layout/table/components/SortableTableHeader';
 import { Table } from '@/ui/layout/table/components/Table';
 import { TableBody } from '@/ui/layout/table/components/TableBody';
 import { TableHeader } from '@/ui/layout/table/components/TableHeader';
+import { TableRow } from '@/ui/layout/table/components/TableRow';
 import { useSortedArray } from '@/ui/layout/table/hooks/useSortedArray';
 import { type TableMetadata } from '@/ui/layout/table/types/TableMetadata';
 import { isAdvancedModeEnabledState } from '@/ui/navigation/navigation-drawer/states/isAdvancedModeEnabledState';
+import { useAtomFamilyStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilyStateValue';
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
+import { useSetAtomFamilyState } from '@/ui/utilities/state/jotai/hooks/useSetAtomFamilyState';
 import { styled } from '@linaria/react';
 import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
-import { useAtomFamilyStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomFamilyStateValue';
-import { useSetAtomFamilyState } from '@/ui/utilities/state/jotai/hooks/useSetAtomFamilyState';
 import { useEffect, useMemo, useState } from 'react';
 import { FieldMetadataType } from 'twenty-shared/types';
-import { IconArchive, IconSettings } from 'twenty-ui/icon';
-import { SearchInput } from 'twenty-ui/input';
-import { MenuItemToggle } from 'twenty-ui/navigation';
-import { themeCssVariables } from 'twenty-ui/theme-constants';
+import { Dropdown, SearchInput, SettingsRow } from 'twenty-ui/components';
+import { IconArchive, IconCircleDashed, IconSettings } from 'twenty-ui/icon';
+import { themeCssVariables } from 'twenty-ui/theme';
 import { useMapFieldMetadataItemToSettingsObjectDetailTableItem } from '~/pages/settings/data-model/hooks/useMapFieldMetadataItemToSettingsObjectDetailTableItem';
 import { type SettingsObjectDetailTableItem } from '~/pages/settings/data-model/types/SettingsObjectDetailTableItem';
 import { normalizeSearchText } from '~/utils/normalizeSearchText';
@@ -62,7 +61,7 @@ const SETTINGS_OBJECT_FIELD_TABLE_METADATA: TableMetadata<SettingsObjectDetailTa
     ],
     initialSort: {
       fieldName: 'label',
-      orderBy: 'AscNullsLast',
+      direction: 'asc',
     },
   };
 
@@ -82,6 +81,12 @@ export const SettingsObjectFieldTable = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [showInactive, setShowInactive] = useState(true);
   const [showSystemFields, setShowSystemFields] = useState(false);
+  const [showOnlyMostlyEmpty, setShowOnlyMostlyEmpty] = useState(false);
+
+  const { mostlyEmptyFieldMetadataIds } = useMostlyEmptyFieldMetadataIds({
+    objectMetadataItemId: objectMetadataItem.id,
+    skip: mode !== 'view',
+  });
 
   const isAdvancedModeEnabled = useAtomStateValue(isAdvancedModeEnabledState);
 
@@ -142,13 +147,23 @@ export const SettingsObjectFieldTable = ({
       const matchesActiveFilter =
         showInactive || item.fieldMetadataItem.isActive;
 
+      const matchesMostlyEmptyFilter =
+        !showOnlyMostlyEmpty ||
+        mostlyEmptyFieldMetadataIds.has(item.fieldMetadataItem.id);
+
       const matchesSearch =
         normalizeSearchText(item.label).includes(searchNormalized) ||
         normalizeSearchText(item.dataType).includes(searchNormalized);
 
-      return matchesActiveFilter && matchesSearch;
+      return matchesActiveFilter && matchesMostlyEmptyFilter && matchesSearch;
     });
-  }, [sortedAllObjectSettingsDetailItems, searchTerm, showInactive]);
+  }, [
+    sortedAllObjectSettingsDetailItems,
+    searchTerm,
+    showInactive,
+    showOnlyMostlyEmpty,
+    mostlyEmptyFieldMetadataIds,
+  ]);
 
   return (
     <>
@@ -158,36 +173,45 @@ export const SettingsObjectFieldTable = ({
           value={searchTerm}
           onChange={setSearchTerm}
           filterDropdown={(filterButton) => (
-            <Dropdown
+            <DropdownRoot
               dropdownId="settings-fields-filter-dropdown"
-              dropdownPlacement="bottom-end"
-              dropdownOffset={{ x: 0, y: 8 }}
-              clickableComponent={filterButton}
-              dropdownComponents={
-                <DropdownContent>
-                  <DropdownMenuItemsContainer>
-                    <MenuItemToggle
-                      LeftIcon={IconArchive}
-                      onToggleChange={() => setShowInactive(!showInactive)}
-                      toggled={showInactive}
-                      text={t`Inactive`}
-                      toggleSize="small"
-                    />
-                    {isAdvancedModeEnabled && (
-                      <MenuItemToggle
-                        LeftIcon={IconSettings}
-                        onToggleChange={() =>
-                          setShowSystemFields(!showSystemFields)
-                        }
-                        toggled={showSystemFields}
-                        text={t`System fields`}
-                        toggleSize="small"
-                      />
-                    )}
-                  </DropdownMenuItemsContainer>
-                </DropdownContent>
-              }
-            />
+              type="panel"
+            >
+              <Dropdown.Trigger render={filterButton} />
+              <DropdownContent
+                side="bottom"
+                align="end"
+                sideOffset={8}
+                alignOffset={0}
+              >
+                <Dropdown.Section>
+                  <SettingsRow
+                    startIcon={<IconArchive />}
+                    onCheckedChange={() => setShowInactive(!showInactive)}
+                    checked={showInactive}
+                  >{t`Inactive`}</SettingsRow>
+                  {(mostlyEmptyFieldMetadataIds.size > 0 ||
+                    showOnlyMostlyEmpty) && (
+                    <SettingsRow
+                      startIcon={<IconCircleDashed />}
+                      onCheckedChange={() =>
+                        setShowOnlyMostlyEmpty(!showOnlyMostlyEmpty)
+                      }
+                      checked={showOnlyMostlyEmpty}
+                    >{t`Mostly empty`}</SettingsRow>
+                  )}
+                  {isAdvancedModeEnabled && (
+                    <SettingsRow
+                      startIcon={<IconSettings />}
+                      onCheckedChange={() =>
+                        setShowSystemFields(!showSystemFields)
+                      }
+                      checked={showSystemFields}
+                    >{t`System fields`}</SettingsRow>
+                  )}
+                </Dropdown.Section>
+              </DropdownContent>
+            </DropdownRoot>
           )}
         />
       </StyledSearchContainer>
@@ -219,6 +243,9 @@ export const SettingsObjectFieldTable = ({
                   settingsObjectDetailTableItem={objectSettingsDetailItem}
                   status={status}
                   mode={mode}
+                  isMostlyEmpty={mostlyEmptyFieldMetadataIds.has(
+                    objectSettingsDetailItem.fieldMetadataItem.id,
+                  )}
                 />
               );
             })}

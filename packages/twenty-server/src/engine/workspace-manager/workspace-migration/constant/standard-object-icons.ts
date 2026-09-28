@@ -1,6 +1,7 @@
 export const STANDARD_OBJECT_ICONS = {
   activityTarget: 'IconCheckbox',
   activity: 'IconCheckbox',
+  agentChatThreadTarget: 'IconMessage',
   apiKey: 'IconRobot',
   attachment: 'IconFileImport',
   blocklist: 'IconForbid2',
@@ -8,6 +9,7 @@ export const STANDARD_OBJECT_ICONS = {
   calendarChannelEventAssociation: 'IconCalendar',
   calendarEventParticipant: 'IconCalendar',
   calendarEvent: 'IconCalendar',
+  calendarEventTarget: 'IconCalendar',
   callRecording: 'IconVideo',
   comment: 'IconMessageCircle',
   company: 'IconBuildingSkyscraper',
@@ -16,6 +18,7 @@ export const STANDARD_OBJECT_ICONS = {
   messageChannelMessageAssociation: 'IconMessage',
   messageParticipant: 'IconUserCircle',
   messageThread: 'IconMessage',
+  messageThreadTarget: 'IconMessage',
   messageThreadSubscriber: 'IconPerson',
   message: 'IconMessage',
   note: 'IconNotes',

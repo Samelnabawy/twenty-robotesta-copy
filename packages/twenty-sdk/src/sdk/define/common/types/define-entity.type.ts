@@ -10,13 +10,16 @@ import { type PermissionFlagConfig } from '@/sdk/define/permission-flags/permiss
 import { type ViewConfig } from '@/sdk/define/views/view-config';
 import { type PostInstallLogicFunctionConfig } from '@/sdk/define/logic-functions/post-install-logic-function-config';
 import { type PreInstallLogicFunctionConfig } from '@/sdk/define/logic-functions/pre-install-logic-function-config';
+import { type UninstallLogicFunctionConfig } from '@/sdk/define/logic-functions/uninstall-logic-function-config';
 import { type RoleConfig } from '@/sdk/define/roles/role-config';
+import { type SettingsMenuItemConfig } from '@/sdk/define/settings-menu-items/settings-menu-item-config';
 import {
   type AgentManifest,
   type ConnectionProviderManifest,
   type FieldManifest,
   type NavigationMenuItemManifest,
   type SkillManifest,
+  type StandalonePageLayoutWidgetManifest,
   type StandaloneViewFieldManifest,
 } from 'twenty-shared/application';
 
@@ -36,6 +39,7 @@ export type DefinableEntity =
   | LogicFunctionConfig
   | PostInstallLogicFunctionConfig
   | PreInstallLogicFunctionConfig
+  | UninstallLogicFunctionConfig
   | AgentManifest
   | ConnectionProviderManifest
   | RoleConfig
@@ -45,8 +49,10 @@ export type DefinableEntity =
   | NavigationMenuItemManifest
   | PageLayoutConfig
   | PageLayoutTabConfig
+  | StandalonePageLayoutWidgetManifest
   | PermissionFlagConfig
-  | CommandMenuItemConfig;
+  | CommandMenuItemConfig
+  | SettingsMenuItemConfig;
 
 export type DefineEntity<T extends DefinableEntity = DefinableEntity> = (
   config: T,

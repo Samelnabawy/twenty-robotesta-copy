@@ -1,79 +1,170 @@
 import { EventLogTable } from 'twenty-shared/types';
+import { type Repository } from 'typeorm';
 
-import { ClickHouseService } from 'src/database/clickHouse/clickHouse.service';
-import { BillingEntitlementKey } from 'src/engine/core-modules/billing/enums/billing-entitlement-key.enum';
-import { BillingService } from 'src/engine/core-modules/billing/services/billing.service';
-import { EnterprisePlanService } from 'src/engine/core-modules/enterprise/services/enterprise-plan.service';
-import { EventLogsExceptionCode } from 'src/engine/core-modules/event-logs/event-logs.exception';
+import { type ClickHouseService } from 'src/database/clickhouse/clickhouse.service';
+import { type BillingService } from 'src/engine/core-modules/billing/services/billing.service';
+import { type EnterprisePlanService } from 'src/engine/core-modules/enterprise/services/enterprise-plan.service';
 import { EventLogsService } from 'src/engine/core-modules/event-logs/event-logs.service';
+import { type UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 
-describe('EventLogsService.validateAccess', () => {
+const CALLING_APPLICATION_ID = 'calling-application-id';
+
+const makeDeletedRecordRow = (recordId: string, timestamp: string) => ({
+  event: 'Object Record Deleted',
+  timestamp,
+  workspaceId: 'workspace-id',
+  recordId,
+  objectMetadataId: 'company-object-metadata-id',
+  properties: {},
+});
+
+const pageRowsEndingOnSharedTimestamp = [
+  makeDeletedRecordRow('company-1', '2026-09-24 11:42:31.100'),
+  makeDeletedRecordRow('company-2', '2026-09-24 11:42:31.096'),
+  makeDeletedRecordRow('company-3', '2026-09-24 11:42:31.096'),
+];
+
+describe('EventLogsService', () => {
   let service: EventLogsService;
-  let getMainClient: jest.Mock;
-  let hasEntitlement: jest.Mock;
-  let isValid: jest.Mock;
+  let select: jest.Mock;
 
   beforeEach(() => {
-    getMainClient = jest.fn().mockReturnValue({});
-    hasEntitlement = jest.fn().mockResolvedValue(true);
-    isValid = jest.fn().mockReturnValue(true);
+    select = jest.fn();
 
     service = new EventLogsService(
-      { getMainClient } as unknown as ClickHouseService,
-      { hasEntitlement } as unknown as BillingService,
-      { isValid } as unknown as EnterprisePlanService,
-      {} as never,
+      { getMainClient: () => ({}), select } as unknown as ClickHouseService,
+      { hasEntitlement: async () => true } as unknown as BillingService,
+      { isValid: () => true } as unknown as EnterprisePlanService,
+      {} as Repository<UserWorkspaceEntity>,
     );
   });
 
-  const validateAccessError = async (table: EventLogTable) =>
-    service.validateAccess('ws-1', table).then(
-      () => undefined,
-      (error) => error,
-    );
+  it('returns every record sharing the timestamp of the last record of the page', async () => {
+    select
+      .mockResolvedValueOnce(pageRowsEndingOnSharedTimestamp)
+      .mockResolvedValueOnce([{ totalCount: 5 }])
+      .mockResolvedValueOnce([
+        makeDeletedRecordRow('company-2', '2026-09-24 11:42:31.096'),
+        makeDeletedRecordRow('company-3', '2026-09-24 11:42:31.096'),
+        makeDeletedRecordRow('company-4', '2026-09-24 11:42:31.096'),
+      ]);
 
-  it('throws CLICKHOUSE_NOT_CONFIGURED when ClickHouse is unavailable', async () => {
-    getMainClient.mockReturnValue(undefined);
+    const result = await service.queryEventLogs('workspace-id', {
+      table: EventLogTable.OBJECT_EVENT,
+      first: 2,
+    });
 
-    const error = await validateAccessError(EventLogTable.WORKSPACE_EVENT);
-
-    expect(error?.code).toBe(EventLogsExceptionCode.CLICKHOUSE_NOT_CONFIGURED);
-  });
-
-  it('allows application logs with no entitlement (free on every plan)', async () => {
-    isValid.mockReturnValue(false);
-    hasEntitlement.mockResolvedValue(false);
-
-    await expect(
-      service.validateAccess('ws-1', EventLogTable.APPLICATION_LOG),
-    ).resolves.toBeUndefined();
-    expect(hasEntitlement).not.toHaveBeenCalled();
-  });
-
-  it('throws NO_ENTITLEMENT for a gated table when the Enterprise plan is invalid (skips the billing call)', async () => {
-    isValid.mockReturnValue(false);
-
-    const error = await validateAccessError(EventLogTable.WORKSPACE_EVENT);
-
-    expect(error?.code).toBe(EventLogsExceptionCode.NO_ENTITLEMENT);
-    expect(hasEntitlement).not.toHaveBeenCalled();
-  });
-
-  it('throws NO_ENTITLEMENT for a gated table when the AUDIT_LOGS entitlement is missing', async () => {
-    hasEntitlement.mockResolvedValue(false);
-
-    const error = await validateAccessError(EventLogTable.USAGE_EVENT);
-
-    expect(error?.code).toBe(EventLogsExceptionCode.NO_ENTITLEMENT);
-    expect(hasEntitlement).toHaveBeenCalledWith(
-      'ws-1',
-      BillingEntitlementKey.AUDIT_LOGS,
+    expect(result.records.map((record) => record.recordId)).toEqual([
+      'company-1',
+      'company-2',
+      'company-3',
+      'company-4',
+    ]);
+    expect(result.pageInfo.hasNextPage).toBe(true);
+    expect(select).toHaveBeenCalledTimes(3);
+    expect(select).toHaveBeenLastCalledWith(
+      expect.stringMatching(
+        /"timestamp" = \{lastRecordTimestamp:DateTime64\(3\)\}\s+LIMIT \{maxLimit:Int32\}/,
+      ),
+      expect.objectContaining({
+        workspaceId: 'workspace-id',
+        lastRecordTimestamp: '2026-09-24 11:42:31.096',
+        maxLimit: 10000,
+      }),
     );
   });
 
-  it('allows a gated table when the plan is valid and the entitlement is held', async () => {
-    await expect(
-      service.validateAccess('ws-1', EventLogTable.OBJECT_EVENT),
-    ).resolves.toBeUndefined();
+  it('keeps the page as fetched when the lookup at its last timestamp fails', async () => {
+    select
+      .mockResolvedValueOnce(pageRowsEndingOnSharedTimestamp)
+      .mockResolvedValueOnce([{ totalCount: 5 }])
+      .mockResolvedValueOnce([]);
+
+    const result = await service.queryEventLogs('workspace-id', {
+      table: EventLogTable.OBJECT_EVENT,
+      first: 2,
+    });
+
+    expect(result.records.map((record) => record.recordId)).toEqual([
+      'company-1',
+      'company-2',
+    ]);
+  });
+
+  it('keeps the page at the requested size when the next record is older', async () => {
+    select
+      .mockResolvedValueOnce([
+        makeDeletedRecordRow('company-1', '2026-09-24 11:42:31.100'),
+        makeDeletedRecordRow('company-2', '2026-09-24 11:42:31.096'),
+        makeDeletedRecordRow('company-3', '2026-09-24 11:42:31.090'),
+      ])
+      .mockResolvedValueOnce([{ totalCount: 3 }]);
+
+    const result = await service.queryEventLogs('workspace-id', {
+      table: EventLogTable.OBJECT_EVENT,
+      first: 2,
+    });
+
+    expect(result.records.map((record) => record.recordId)).toEqual([
+      'company-1',
+      'company-2',
+    ]);
+    expect(select).toHaveBeenCalledTimes(2);
+  });
+
+  it('should scope application logs to the calling application', async () => {
+    select.mockResolvedValue([]);
+
+    await service.queryEventLogs(
+      'workspace-id',
+      { table: EventLogTable.APPLICATION_LOG },
+      { callingApplicationId: CALLING_APPLICATION_ID },
+    );
+
+    expect(select).toHaveBeenCalledTimes(2);
+
+    for (const [query, params] of select.mock.calls) {
+      expect(query).toContain(
+        '"applicationId" = {callingApplicationId:String}',
+      );
+      expect(params).toMatchObject({
+        workspaceId: 'workspace-id',
+        callingApplicationId: CALLING_APPLICATION_ID,
+      });
+    }
+  });
+
+  it('should keep the application scope when fetching the rows sharing the last timestamp', async () => {
+    select
+      .mockResolvedValueOnce(pageRowsEndingOnSharedTimestamp)
+      .mockResolvedValueOnce([{ totalCount: 5 }])
+      .mockResolvedValueOnce([]);
+
+    await service.queryEventLogs(
+      'workspace-id',
+      { table: EventLogTable.APPLICATION_LOG, first: 2 },
+      { callingApplicationId: CALLING_APPLICATION_ID },
+    );
+
+    expect(select).toHaveBeenCalledTimes(3);
+    expect(select).toHaveBeenLastCalledWith(
+      expect.stringContaining(
+        '"applicationId" = {callingApplicationId:String}',
+      ),
+      expect.objectContaining({ callingApplicationId: CALLING_APPLICATION_ID }),
+    );
+  });
+
+  it('should return every application log to a caller that is not an application', async () => {
+    select.mockResolvedValue([]);
+
+    await service.queryEventLogs('workspace-id', {
+      table: EventLogTable.APPLICATION_LOG,
+    });
+
+    for (const [query, params] of select.mock.calls) {
+      expect(query).not.toContain('"applicationId"');
+      expect(params).not.toHaveProperty('callingApplicationId');
+    }
   });
 });

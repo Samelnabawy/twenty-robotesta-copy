@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
 
 import { msg } from '@lingui/core/macro';
 import {
@@ -7,7 +6,6 @@ import {
   SystemPermissionFlag,
 } from 'twenty-shared/constants';
 import { isDefined } from 'twenty-shared/utils';
-import { In, Repository } from 'typeorm';
 
 import { ApiKeyRoleService } from 'src/engine/core-modules/api-key/services/api-key-role.service';
 import { ApplicationEntity } from 'src/engine/core-modules/application/application.entity';
@@ -15,19 +13,30 @@ import {
   ApplicationException,
   ApplicationExceptionCode,
 } from 'src/engine/core-modules/application/application.exception';
+import { type FlatRolePermissionFlagMaps } from 'src/engine/metadata-modules/flat-role-permission-flag/types/flat-role-permission-flag-maps.type';
+import { type FlatRole } from 'src/engine/metadata-modules/flat-role/types/flat-role.type';
+import { flatRoleHasPermissionFlag } from 'src/engine/metadata-modules/flat-role/utils/flat-role-has-permission-flag.util';
 import { TOOL_PERMISSION_FLAGS } from 'src/engine/metadata-modules/permissions/constants/tool-permission-flags';
 import {
   PermissionsException,
   PermissionsExceptionCode,
   PermissionsExceptionMessage,
 } from 'src/engine/metadata-modules/permissions/permissions.exception';
-import { type UserWorkspacePermissions } from 'src/engine/metadata-modules/permissions/types/user-workspace-permissions';
+import { type UserWorkspacePermissions } from 'src/engine/metadata-modules/permissions/types/user-workspace-permissions.type';
 import { RoleEntity } from 'src/engine/metadata-modules/role/role.entity';
 import { UserRoleService } from 'src/engine/metadata-modules/user-role/user-role.service';
-import { type RolePermissionConfig } from 'src/engine/twenty-orm/types/role-permission-config';
+import { type RolePermissionConfig } from 'src/engine/twenty-orm/types/role-permission-config.type';
+import { getRoleIdsFromRolePermissionConfig } from 'src/engine/twenty-orm/utils/get-role-ids-from-role-permission-config.util';
+import { resolveRoleIdsForUser } from 'src/engine/twenty-orm/utils/resolve-role-ids-for-user.util';
 import { InjectWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/inject-workspace-scoped-repository.decorator';
 import { WorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-repository';
 import { WorkspaceCacheService } from 'src/engine/workspace-cache/services/workspace-cache.service';
+
+type CachedRolesFromPermissionConfig = {
+  roles: FlatRole[];
+  useIntersection: boolean;
+  flatRolePermissionFlagMaps: FlatRolePermissionFlagMaps;
+} | null;
 
 @Injectable()
 export class PermissionsService {
@@ -37,8 +46,8 @@ export class PermissionsService {
     private readonly apiKeyRoleService: ApiKeyRoleService,
     @InjectWorkspaceScopedRepository(RoleEntity)
     private readonly roleRepository: WorkspaceScopedRepository<RoleEntity>,
-    @InjectRepository(ApplicationEntity)
-    private readonly applicationRepository: Repository<ApplicationEntity>,
+    @InjectWorkspaceScopedRepository(ApplicationEntity)
+    private readonly applicationRepository: WorkspaceScopedRepository<ApplicationEntity>,
   ) {}
 
   private isToolPermission(feature: string) {
@@ -144,7 +153,7 @@ export class PermissionsService {
     workspaceId: string;
     setting: PermissionFlagType;
     apiKeyId?: string;
-    applicationId?: string;
+    applicationId: string | undefined;
   }): Promise<boolean> {
     if (isDefined(apiKeyId)) {
       const roleId = await this.apiKeyRoleService.getRoleIdForApiKeyId(
@@ -191,13 +200,36 @@ export class PermissionsService {
         );
       }
 
+      const applicationRoleId = isDefined(applicationId)
+        ? await this.findApplicationDefaultRoleIdOrThrow({
+            applicationId,
+            workspaceId,
+          })
+        : undefined;
+
+      const roleIds = resolveRoleIdsForUser({
+        userRoleId: roleOfUserWorkspace.id,
+        applicationRoleId,
+      });
+
+      if (roleIds.length > 1) {
+        return this.checkRolesPermissions(
+          { intersectionOf: roleIds },
+          workspaceId,
+          setting,
+        );
+      }
+
       return this.checkRolePermissions(roleOfUserWorkspace, setting);
     }
 
     if (applicationId) {
-      const application = await this.applicationRepository.findOne({
-        where: { id: applicationId, workspaceId },
-      });
+      const application = await this.applicationRepository.findOne(
+        workspaceId,
+        {
+          where: { id: applicationId },
+        },
+      );
 
       if (!isDefined(application) || !isDefined(application.defaultRoleId)) {
         throw new ApplicationException(
@@ -238,6 +270,29 @@ export class PermissionsService {
     );
   }
 
+  // Naming an application that no longer exists is not the same as declaring
+  // no role, and must not fall back to the full permissions of the user.
+  private async findApplicationDefaultRoleIdOrThrow({
+    applicationId,
+    workspaceId,
+  }: {
+    applicationId: string;
+    workspaceId: string;
+  }): Promise<string | undefined> {
+    const application = await this.applicationRepository.findOne(workspaceId, {
+      where: { id: applicationId },
+    });
+
+    if (!isDefined(application)) {
+      throw new ApplicationException(
+        `Could not find application ${applicationId}`,
+        ApplicationExceptionCode.APPLICATION_NOT_FOUND,
+      );
+    }
+
+    return application.defaultRoleId ?? undefined;
+  }
+
   public checkRolePermissions(
     role: RoleEntity,
     setting: PermissionFlagType,
@@ -271,37 +326,62 @@ export class PermissionsService {
   private async getRolesFromPermissionConfig(
     rolePermissionConfig: RolePermissionConfig,
     workspaceId: string,
-    relations: string[] = [],
-  ): Promise<{ roles: RoleEntity[]; useIntersection: boolean } | null> {
+  ): Promise<CachedRolesFromPermissionConfig> {
     if ('shouldBypassPermissionChecks' in rolePermissionConfig) {
       return null;
     }
 
-    let roleIds: string[] = [];
-    let useIntersection = false;
-
-    if ('intersectionOf' in rolePermissionConfig) {
-      roleIds = rolePermissionConfig.intersectionOf;
-      useIntersection = true;
-    } else if ('unionOf' in rolePermissionConfig) {
-      roleIds = rolePermissionConfig.unionOf;
-      useIntersection = false;
-    }
+    const roleIds = getRoleIdsFromRolePermissionConfig(rolePermissionConfig);
+    const useIntersection = 'intersectionOf' in rolePermissionConfig;
 
     if (roleIds.length === 0) {
       throw new Error('No role IDs provided');
     }
 
-    const roles = await this.roleRepository.find(workspaceId, {
-      where: { id: In(roleIds) },
-      relations,
-    });
+    if (new Set(roleIds).size !== roleIds.length) {
+      throw new Error('Duplicate role IDs provided');
+    }
+
+    const { flatRoleMaps, flatRolePermissionFlagMaps } =
+      await this.workspaceCacheService.getOrRecompute(workspaceId, [
+        'flatRoleMaps',
+        'flatRolePermissionFlagMaps',
+      ]);
+    const roles = roleIds
+      .map((roleId) => {
+        const roleUniversalIdentifier =
+          flatRoleMaps.universalIdentifierById[roleId];
+
+        return isDefined(roleUniversalIdentifier)
+          ? flatRoleMaps.byUniversalIdentifier[roleUniversalIdentifier]
+          : undefined;
+      })
+      .filter(isDefined);
 
     if (roles.length !== roleIds.length) {
       throw new Error('Some roles not found');
     }
 
-    return { roles, useIntersection };
+    return { roles, useIntersection, flatRolePermissionFlagMaps };
+  }
+
+  private checkFlatRolePermissions(
+    role: FlatRole,
+    setting: PermissionFlagType,
+    flatRolePermissionFlagMaps: FlatRolePermissionFlagMaps,
+  ): boolean {
+    const hasBasePermission = this.isToolPermission(setting)
+      ? role.canAccessAllTools
+      : role.canUpdateAllSettings;
+
+    return (
+      hasBasePermission === true ||
+      flatRoleHasPermissionFlag({
+        flatRole: role,
+        permissionFlag: setting,
+        flatRolePermissionFlagMaps,
+      })
+    );
   }
 
   public async checkRolesPermissions(
@@ -313,18 +393,23 @@ export class PermissionsService {
       const result = await this.getRolesFromPermissionConfig(
         rolePermissionConfig,
         workspaceId,
-        ['rolePermissionFlags', 'rolePermissionFlags.permissionFlag'],
       );
 
       if (result === null) {
         return true;
       }
 
-      const { roles, useIntersection } = result;
+      const { roles, useIntersection, flatRolePermissionFlagMaps } = result;
+      const checkRoleHasPermission = (role: FlatRole) =>
+        this.checkFlatRolePermissions(
+          role,
+          setting,
+          flatRolePermissionFlagMaps,
+        );
 
       return useIntersection
-        ? roles.every((role) => this.checkRolePermissions(role, setting))
-        : roles.some((role) => this.checkRolePermissions(role, setting));
+        ? roles.every(checkRoleHasPermission)
+        : roles.some(checkRoleHasPermission);
     } catch {
       return false;
     }
@@ -339,21 +424,24 @@ export class PermissionsService {
       const result = await this.getRolesFromPermissionConfig(
         rolePermissionConfig,
         workspaceId,
-        ['rolePermissionFlags', 'rolePermissionFlags.permissionFlag'],
       );
 
       if (result === null) {
         return true;
       }
 
-      const { roles, useIntersection } = result;
+      const { roles, useIntersection, flatRolePermissionFlagMaps } = result;
 
-      const checkRoleHasPermission = (role: RoleEntity) => {
+      const checkRoleHasPermission = (role: FlatRole) => {
         if (role.canAccessAllTools === true) {
           return true;
         }
 
-        return this.roleHasPermissionFlag(role, flag);
+        return flatRoleHasPermissionFlag({
+          flatRole: role,
+          permissionFlag: flag,
+          flatRolePermissionFlagMaps,
+        });
       };
 
       return useIntersection

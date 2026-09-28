@@ -1,10 +1,10 @@
+import { ListItem } from 'twenty-ui/primitives/navigation';
+import { type CommandMenuItemDefinition } from '@/command-menu-item/types/CommandMenuItemDefinition';
 import { AppMenuItem } from '@/applications/components/AppMenuItem';
 import { useIsThirdPartyApplication } from '@/applications/hooks/useIsThirdPartyApplication';
 import { CommandMenuContext } from '@/command-menu-item/contexts/CommandMenuContext';
 import { CommandListItemLoader } from '@/command-menu-item/display/components/CommandListItemLoader';
-import { interpolateCommandMenuItemFields } from '@/command-menu-item/display/utils/interpolateCommandMenuItemFields';
-import { useCommandMenuItemClick } from '@/command-menu-item/hooks/useCommandMenuItemClick';
-import { getCommandMenuItemLabel } from '@/command-menu-item/utils/getCommandMenuItemLabel';
+import { useCommandMenuItemDisplay } from '@/command-menu-item/display/hooks/useCommandMenuItemDisplay';
 import { CommandMenuButton } from '@/command-menu/components/CommandMenuButton';
 import { CommandMenuItem } from '@/command-menu/components/CommandMenuItem';
 import { SelectableListItem } from '@/ui/layout/selectable-list/components/SelectableListItem';
@@ -12,14 +12,9 @@ import { SelectableListComponentInstanceContext } from '@/ui/layout/selectable-l
 import { isSelectedItemIdComponentFamilyState } from '@/ui/layout/selectable-list/states/isSelectedItemIdComponentFamilyState';
 import { useAvailableComponentInstanceIdOrThrow } from '@/ui/utilities/state/component-state/hooks/useAvailableComponentInstanceIdOrThrow';
 import { useAtomComponentFamilyStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentFamilyStateValue';
-import { COMMAND_MENU_DEFAULT_ICON } from '@/workflow/workflow-trigger/constants/CommandMenuDefaultIcon';
 import { styled } from '@linaria/react';
 import { useContext } from 'react';
-import { assertUnreachable, isDefined } from 'twenty-shared/utils';
-import { useIcons } from 'twenty-ui/icon';
-import { Loader } from 'twenty-ui/feedback';
-import { MenuItem } from 'twenty-ui/navigation';
-import { type CommandMenuItemFieldsFragment } from '~/generated-metadata/graphql';
+import { assertUnreachable } from 'twenty-shared/utils';
 
 const StyledPreviewWrapper = styled.div`
   cursor: not-allowed;
@@ -30,8 +25,9 @@ const StyledPreviewWrapper = styled.div`
 `;
 
 type CommandMenuItemRendererProps = {
-  item: CommandMenuItemFieldsFragment;
+  item: CommandMenuItemDefinition;
   isPrimaryAction?: boolean;
+  shouldHideLabel?: boolean;
 };
 
 type CommandMenuItemButtonRendererProps = CommandMenuItemRendererProps;
@@ -39,25 +35,26 @@ type CommandMenuItemButtonRendererProps = CommandMenuItemRendererProps;
 const CommandMenuItemButtonRenderer = ({
   item,
   isPrimaryAction = false,
+  shouldHideLabel = false,
 }: CommandMenuItemButtonRendererProps) => {
-  const { commandMenuContextApi, isInPreviewMode } =
-    useContext(CommandMenuContext);
-  const { getIcon } = useIcons();
-
-  const { iconKey, label, shortLabel } = interpolateCommandMenuItemFields(
-    item,
-    commandMenuContextApi,
-  );
-
-  const Icon = getIcon(iconKey, COMMAND_MENU_DEFAULT_ICON);
-
-  const { handleClick, disabled } = useCommandMenuItemClick({
-    item,
+  const { isInPreviewMode } = useContext(CommandMenuContext);
+  const {
     Icon,
     label,
-  });
+    shortLabel,
+    handleClick,
+    disabled,
+    progress,
+    isLoading,
+  } = useCommandMenuItemDisplay(item);
 
-  const command = { key: item.id, label, shortLabel, Icon };
+  const command = {
+    key: item.id,
+    label,
+    shortLabel,
+    Icon,
+    hotKeys: item.hotKeys,
+  };
 
   if (isInPreviewMode) {
     return (
@@ -65,6 +62,7 @@ const CommandMenuItemButtonRenderer = ({
         <CommandMenuButton
           command={command}
           isPrimaryAction={isPrimaryAction}
+          shouldHideLabel={shouldHideLabel}
         />
       </StyledPreviewWrapper>
     );
@@ -75,7 +73,10 @@ const CommandMenuItemButtonRenderer = ({
       command={command}
       onClick={disabled ? undefined : handleClick}
       disabled={disabled}
+      progress={progress}
+      loading={isLoading}
       isPrimaryAction={isPrimaryAction}
+      shouldHideLabel={shouldHideLabel}
     />
   );
 };
@@ -86,18 +87,8 @@ const CommandMenuItemSelectableRenderer = ({
 }: CommandMenuItemRendererProps & {
   displayType: 'listItem' | 'dropdownItem';
 }) => {
-  const { commandMenuContextApi } = useContext(CommandMenuContext);
-  const { getIcon } = useIcons();
-
-  const { iconKey, label } = interpolateCommandMenuItemFields(
-    item,
-    commandMenuContextApi,
-  );
-
-  const Icon = getIcon(iconKey, COMMAND_MENU_DEFAULT_ICON);
-
-  const { handleClick, disabled, progress, showDisabledLoader } =
-    useCommandMenuItemClick({ item, Icon, label });
+  const { Icon, label, handleClick, disabled, progress, isLoading } =
+    useCommandMenuItemDisplay(item);
 
   const selectableListInstanceId = useAvailableComponentInstanceIdOrThrow(
     SelectableListComponentInstanceContext,
@@ -118,21 +109,16 @@ const CommandMenuItemSelectableRenderer = ({
     handleClick();
   };
 
-  const loaderComponent =
-    disabled && showDisabledLoader ? (
-      isDefined(progress) ? (
-        <CommandListItemLoader progress={progress} />
-      ) : (
-        <Loader />
-      )
-    ) : undefined;
+  const loaderComponent = isLoading ? (
+    <CommandListItemLoader progress={progress} />
+  ) : undefined;
 
   if (isThirdPartyApp) {
     return (
       <SelectableListItem itemId={item.id} onEnter={onItemClick}>
         <AppMenuItem
           applicationId={item.applicationId}
-          text={getCommandMenuItemLabel(label)}
+          text={label}
           onClick={disabled ? undefined : handleClick}
           focused={!disabled && isSelectedItemId}
           disabled={disabled}
@@ -148,7 +134,7 @@ const CommandMenuItemSelectableRenderer = ({
         <CommandMenuItem
           id={item.id}
           Icon={Icon}
-          label={getCommandMenuItemLabel(label)}
+          label={label}
           onClick={disabled ? undefined : handleClick}
           hotKeys={item.hotKeys}
           disabled={disabled}
@@ -160,13 +146,15 @@ const CommandMenuItemSelectableRenderer = ({
 
   return (
     <SelectableListItem itemId={item.id} onEnter={onItemClick}>
-      <MenuItem
+      <ListItem
         focused={isSelectedItemId}
-        LeftIcon={Icon}
+        startIcon={<Icon />}
         onClick={onItemClick}
-        text={getCommandMenuItemLabel(label)}
+        endIcon={loaderComponent}
         disabled={disabled}
-      />
+      >
+        {label}
+      </ListItem>
     </SelectableListItem>
   );
 };
@@ -175,6 +163,7 @@ const CommandMenuItemSelectableRenderer = ({
 export const CommandMenuItemRenderer = ({
   item,
   isPrimaryAction,
+  shouldHideLabel,
 }: CommandMenuItemRendererProps) => {
   const { displayType } = useContext(CommandMenuContext);
 
@@ -183,6 +172,7 @@ export const CommandMenuItemRenderer = ({
       <CommandMenuItemButtonRenderer
         item={item}
         isPrimaryAction={isPrimaryAction}
+        shouldHideLabel={shouldHideLabel}
       />
     );
   }

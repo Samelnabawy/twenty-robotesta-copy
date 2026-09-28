@@ -9,9 +9,8 @@ import { SettingsTextInput } from '@/ui/input/components/SettingsTextInput';
 import { SettingsAccountsPasswordController } from '@/settings/accounts/components/SettingsAccountsPasswordController';
 import { type ConnectionFormData } from '@/settings/accounts/hooks/useImapSmtpCaldavConnectionForm';
 import { type AccountType } from 'twenty-shared/constants';
-import { H2Title } from 'twenty-ui/typography';
-import { Section } from 'twenty-ui/layout';
-import { MOBILE_VIEWPORT, themeCssVariables } from 'twenty-ui/theme-constants';
+import { Section } from 'twenty-ui/components';
+import { MOBILE_VIEWPORT, themeCssVariables } from 'twenty-ui/theme';
 
 const StyledFormContainer = styled.div`
   display: flex;
@@ -94,9 +93,25 @@ export const SettingsAccountsConnectionForm = ({
   const handlePortChange = (value: string) => Number(value);
 
   return (
-    <Section>
-      <H2Title title={t`Mail Account`} description={getDescription()} />
+    <Section.Root>
+      <Section.Header title={t`Mail Account`} description={getDescription()} />
       <StyledFormContainer>
+        <Controller
+          name="name"
+          control={control}
+          render={({ field, fieldState }) => (
+            <SettingsTextInput
+              instanceId="name-connection-form"
+              label={t`Name`}
+              placeholder={t`John Doe`}
+              value={field.value}
+              onChange={field.onChange}
+              error={fieldState.error?.message}
+              required={false}
+            />
+          )}
+        />
+
         <Controller
           name="handle"
           control={control}
@@ -359,6 +374,6 @@ export const SettingsAccountsConnectionForm = ({
           />
         </StyledConnectionSection>
       </StyledFormContainer>
-    </Section>
+    </Section.Root>
   );
 };

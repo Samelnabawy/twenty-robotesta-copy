@@ -10,7 +10,7 @@ import {
 } from 'src/engine/core-modules/dns-manager/exceptions/dns-manager.exception';
 import { UNSUBSCRIBE_HOSTNAME_PREFIX } from 'src/engine/core-modules/emailing-domain/constants/unsubscribe-hostname-prefix.constant';
 import { UnsubscribeHostnameStatus } from 'src/engine/core-modules/emailing-domain/drivers/types/unsubscribe-hostname-status.type';
-import { type VerificationRecord } from 'src/engine/core-modules/emailing-domain/drivers/types/verifications-record';
+import { type VerificationRecord } from 'src/engine/core-modules/emailing-domain/drivers/types/verifications-record.type';
 import { EmailingDomainEntity } from 'src/engine/core-modules/emailing-domain/emailing-domain.entity';
 import { DnsManagerService } from 'src/engine/core-modules/dns-manager/services/dns-manager.service';
 import { InjectWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/inject-workspace-scoped-repository.decorator';
@@ -90,7 +90,10 @@ export class UnsubscribeHostnameService {
   }
 
   async deprovision(emailingDomain: EmailingDomainEntity): Promise<void> {
-    if (!isNonEmptyString(emailingDomain.unsubscribeHostname)) {
+    if (
+      !this.dnsManagerService.isConfigured() ||
+      !isNonEmptyString(emailingDomain.unsubscribeHostname)
+    ) {
       return;
     }
 
@@ -104,6 +107,10 @@ export class UnsubscribeHostnameService {
     emailingDomainId: string,
     { provision }: { provision: boolean },
   ): Promise<void> {
+    if (!this.dnsManagerService.isConfigured()) {
+      return;
+    }
+
     try {
       const emailingDomain = await this.emailingDomainRepository.findOneOrFail(
         workspaceId,
@@ -165,6 +172,7 @@ export class UnsubscribeHostnameService {
         type: 'CNAME' as const,
         key: record.key,
         value: record.value,
+        status: record.status,
       }));
     } catch (error) {
       this.logger.warn(

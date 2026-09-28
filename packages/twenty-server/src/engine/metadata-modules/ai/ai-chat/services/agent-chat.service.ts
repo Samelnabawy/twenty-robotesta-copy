@@ -1,8 +1,22 @@
+import { isNonEmptyString } from '@sniptt/guards';
+import { workspaceAuthContextStorage } from 'src/engine/core-modules/auth/storage/workspace-auth-context.storage';
+import { isUserAuthContext } from 'src/engine/core-modules/auth/guards/is-user-auth-context.guard';
+import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
+import { escapeIdentifier } from 'src/engine/workspace-manager/workspace-migration/utils/remove-sql-injection.util';
+import { AgentChatSharingService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-sharing.service';
+import { InjectAgentHistoryRepository } from 'src/engine/metadata-modules/ai/ai-history/repositories/inject-agent-history-repository.decorator';
+import { AgentHistoryRepository } from 'src/engine/metadata-modules/ai/ai-history/repositories/agent-history-repository';
 import { Injectable, Logger } from '@nestjs/common';
 
-import { ExtendedUIMessage } from 'twenty-shared/ai';
-import { isDefined } from 'twenty-shared/utils';
-import { In, IsNull, Not } from 'typeorm';
+import {
+  ASK_QUESTIONS_TOOL_NAME,
+  type AskQuestionAnswer,
+  type AskQuestionItem,
+  type AskQuestionsToolResult,
+  ExtendedUIMessage,
+} from 'twenty-shared/ai';
+import { isDefined, isNonEmptyArray } from 'twenty-shared/utils';
+import { In, IsNull } from 'typeorm';
 import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 
 import type { UIDataTypes, UIMessagePart, UITools } from 'ai';
@@ -26,60 +40,48 @@ import {
 import { WorkspaceEventBroadcaster } from 'src/engine/subscriptions/workspace-event-broadcaster/workspace-event-broadcaster.service';
 import { InjectWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/inject-workspace-scoped-repository.decorator';
 import { WorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-repository';
-import { toDisplayCredits } from 'src/engine/core-modules/usage/utils/to-display-credits.util';
+import { serializeAgentChatThreadForBroadcast } from 'src/engine/metadata-modules/ai/ai-chat/utils/serialize-agent-chat-thread-for-broadcast.util';
 import { AiChatFileAttachment } from 'src/engine/metadata-modules/ai/ai-chat/types/ai-chat-file-attachment.type';
 import { AgentTitleGenerationService } from './agent-title-generation.service';
 import { AgentChatThreadDTO } from '../dtos/agent-chat-thread.dto';
-
-const serializeThreadForBroadcast = (
-  thread: AgentChatThreadEntity,
-  lastMessageAt: Date | null,
-) => ({
-  id: thread.id,
-  title: thread.title,
-  totalInputTokens: thread.totalInputTokens,
-  totalOutputTokens: thread.totalOutputTokens,
-  totalCacheReadTokens: thread.totalCacheReadTokens,
-  totalCacheCreationTokens: thread.totalCacheCreationTokens,
-  contextWindowTokens: thread.contextWindowTokens,
-  conversationSize: thread.conversationSize,
-  totalInputCredits: toDisplayCredits(thread.totalInputCredits),
-  totalOutputCredits: toDisplayCredits(thread.totalOutputCredits),
-  deletedAt: thread.deletedAt,
-  lastMessageAt,
-  createdAt: thread.createdAt,
-  updatedAt: thread.updatedAt,
-});
 
 @Injectable()
 export class AgentChatService {
   private readonly logger = new Logger(AgentChatService.name);
 
   constructor(
-    @InjectWorkspaceScopedRepository(AgentChatThreadEntity)
-    private readonly threadRepository: WorkspaceScopedRepository<AgentChatThreadEntity>,
-    @InjectWorkspaceScopedRepository(AgentTurnEntity)
-    private readonly turnRepository: WorkspaceScopedRepository<AgentTurnEntity>,
-    @InjectWorkspaceScopedRepository(AgentMessageEntity)
-    private readonly messageRepository: WorkspaceScopedRepository<AgentMessageEntity>,
-    @InjectWorkspaceScopedRepository(AgentMessagePartEntity)
-    private readonly messagePartRepository: WorkspaceScopedRepository<AgentMessagePartEntity>,
+    @InjectAgentHistoryRepository('agentChatThread')
+    private readonly threadRepository: AgentHistoryRepository<AgentChatThreadEntity>,
+    @InjectAgentHistoryRepository('agentTurn')
+    private readonly turnRepository: AgentHistoryRepository<AgentTurnEntity>,
+    @InjectAgentHistoryRepository('agentMessage')
+    private readonly messageRepository: AgentHistoryRepository<AgentMessageEntity>,
+    @InjectAgentHistoryRepository('agentMessagePart')
+    private readonly messagePartRepository: AgentHistoryRepository<AgentMessagePartEntity>,
     @InjectWorkspaceScopedRepository(FileEntity)
     private readonly fileRepository: WorkspaceScopedRepository<FileEntity>,
     private readonly titleGenerationService: AgentTitleGenerationService,
     private readonly workspaceEventBroadcaster: WorkspaceEventBroadcaster,
     private readonly codeInterpreterService: CodeInterpreterService,
+    private readonly sharingService: AgentChatSharingService,
   ) {}
 
   async createThread({
     userWorkspaceId,
     workspaceId,
+    id,
+    title,
   }: {
     userWorkspaceId: string;
     workspaceId: string;
+    id?: string;
+    title?: string;
   }) {
-    const savedThread = await this.threadRepository.save(workspaceId, {
+    const savedThread = await this.sharingService.createThread({
+      workspaceId,
       userWorkspaceId,
+      id,
+      title,
     });
 
     await this.workspaceEventBroadcaster.broadcast({
@@ -91,7 +93,10 @@ export class AgentChatService {
           recordId: savedThread.id,
           recipientUserWorkspaceIds: [userWorkspaceId],
           properties: {
-            after: serializeThreadForBroadcast(savedThread, null),
+            after: serializeAgentChatThreadForBroadcast({
+              thread: savedThread,
+              lastMessageAt: null,
+            }),
           },
         },
       ],
@@ -100,7 +105,7 @@ export class AgentChatService {
     return savedThread;
   }
 
-  async getThreadById({
+  async findWritableThread({
     threadId,
     userWorkspaceId,
     workspaceId,
@@ -109,21 +114,33 @@ export class AgentChatService {
     userWorkspaceId: string;
     workspaceId: string;
   }) {
-    const thread = await this.threadRepository.findOne(workspaceId, {
-      where: {
-        id: threadId,
+    try {
+      return await this.sharingService.getThreadWithAccess({
+        threadId,
         userWorkspaceId,
-      },
-    });
-
-    if (!thread) {
-      throw new AiException(
-        'Thread not found',
-        AiExceptionCode.THREAD_NOT_FOUND,
-      );
+        workspaceId,
+        operationType: 'update',
+      });
+    } catch (error) {
+      if (
+        error instanceof AiException &&
+        error.code === AiExceptionCode.THREAD_NOT_FOUND
+      ) {
+        return null;
+      }
+      throw error;
     }
+  }
 
-    return thread;
+  async getWritableThread(args: {
+    threadId: string;
+    userWorkspaceId: string;
+    workspaceId: string;
+  }) {
+    return this.sharingService.getThreadWithAccess({
+      ...args,
+      operationType: 'update',
+    });
   }
 
   async getThreadsForUser({
@@ -133,21 +150,96 @@ export class AgentChatService {
     userWorkspaceId: string;
     workspaceId: string;
   }): Promise<(AgentChatThreadEntity & { lastMessageAt: Date | null })[]> {
-    // Query builder uses the scoped wrapper's escape hatch; we add the
-    // workspaceId predicate manually below.
-    const rankedThreads = await this.threadRepository
-      .createQueryBuilder('thread')
-      .select('thread.id', 'id')
-      .addSelect('MAX(message.createdAt)', 'last_message_at')
-      .leftJoin('thread.messages', 'message')
-      .where(
-        'thread.userWorkspaceId = :userWorkspaceId AND thread.workspaceId = :workspaceId',
-        { userWorkspaceId, workspaceId },
-      )
-      .groupBy('thread.id')
-      .orderBy('last_message_at', 'DESC', 'NULLS LAST')
-      .addOrderBy('thread.updatedAt', 'DESC')
-      .getRawMany<{ id: string; last_message_at: Date | null }>();
+    return this.getRankedThreads({ userWorkspaceId, workspaceId });
+  }
+
+  // Attachment, visibility, ranking and paging resolve in one query. Reading the
+  // links first and filtering afterwards would page an arbitrary prefix of the
+  // links rather than the ranked conversations, and would let one member's
+  // attachments crowd everyone else's out of that prefix.
+  async getThreadsAttachedToRecord({
+    joinColumnName,
+    recordId,
+    userWorkspaceId,
+    workspaceId,
+    limit,
+    offset,
+  }: {
+    joinColumnName: string;
+    recordId: string;
+    userWorkspaceId: string;
+    workspaceId: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<(AgentChatThreadEntity & { lastMessageAt: Date | null })[]> {
+    return this.getRankedThreads({
+      attachedToRecord: { joinColumnName, recordId },
+      userWorkspaceId,
+      workspaceId,
+      limit,
+      offset,
+    });
+  }
+
+  private async getRankedThreads({
+    attachedToRecord,
+    userWorkspaceId,
+    workspaceId,
+    limit,
+    offset,
+  }: {
+    attachedToRecord?: { joinColumnName: string; recordId: string };
+    userWorkspaceId: string;
+    workspaceId: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<(AgentChatThreadEntity & { lastMessageAt: Date | null })[]> {
+    const readableThreadIds = await this.sharingService.getReadableThreadIds({
+      workspaceId,
+      userWorkspaceId,
+    });
+    const rankedThreads = await this.threadRepository.query(
+      workspaceId,
+      async ({ manager, table }) => {
+        const parameters: unknown[] = [readableThreadIds];
+        const conditions = ['thread.id = ANY($1::uuid[])'];
+
+        if (isDefined(attachedToRecord)) {
+          parameters.push(attachedToRecord.recordId);
+
+          conditions.push(
+            `EXISTS (SELECT 1 FROM ${escapeIdentifier(getWorkspaceSchemaName(workspaceId))}."agentChatThreadTarget" target
+             WHERE target."threadId" = thread.id
+               AND target.${escapeIdentifier(attachedToRecord.joinColumnName)} = $${parameters.length}
+               AND target."deletedAt" IS NULL)`,
+          );
+        }
+
+        // The id breaks ties on both timestamps, without which two equally
+        // ranked threads have no defined order and successive pages of that
+        // order can repeat or skip one.
+        let pagination = '';
+
+        if (isDefined(limit)) {
+          parameters.push(limit);
+          pagination += ` LIMIT $${parameters.length}`;
+        }
+
+        if (isDefined(offset)) {
+          parameters.push(offset);
+          pagination += ` OFFSET $${parameters.length}`;
+        }
+
+        return manager.query<{ id: string; last_message_at: Date | null }[]>(
+          `SELECT thread.id, MAX(message."createdAt") AS last_message_at
+       FROM ${table('agentChatThread')} thread
+       LEFT JOIN ${table('agentMessage')} message ON message."threadId" = thread.id AND message."isHidden" = false
+       WHERE ${conditions.join(' AND ')}
+       GROUP BY thread.id ORDER BY last_message_at DESC NULLS LAST, thread."updatedAt" DESC, thread.id DESC${pagination}`,
+          parameters,
+        );
+      },
+    );
 
     if (rankedThreads.length === 0) {
       return [];
@@ -158,7 +250,7 @@ export class AgentChatService {
     );
 
     const threads = await this.threadRepository.find(workspaceId, {
-      where: { id: In(rankedThreadIds), userWorkspaceId },
+      where: { id: In(rankedThreadIds) },
     });
 
     const threadById = new Map(threads.map((thread) => [thread.id, thread]));
@@ -166,8 +258,13 @@ export class AgentChatService {
     return rankedThreads.flatMap((rankedThread) => {
       const thread = threadById.get(rankedThread.id);
 
-      return thread
-        ? [{ ...thread, lastMessageAt: rankedThread.last_message_at ?? null }]
+      return isDefined(thread)
+        ? [
+            {
+              ...thread,
+              lastMessageAt: rankedThread.last_message_at ?? null,
+            },
+          ]
         : [];
     });
   }
@@ -179,16 +276,38 @@ export class AgentChatService {
     threadId: string;
     workspaceId: string;
   }): Promise<Date | null> {
-    const result = await this.messageRepository
-      .createQueryBuilder('message')
-      .select('MAX(message.createdAt)', 'last_message_at')
-      .where(
-        'message.threadId = :threadId AND message.workspaceId = :workspaceId',
-        { threadId, workspaceId },
-      )
-      .getRawOne<{ last_message_at: Date | null }>();
+    const [result] = await this.messageRepository.query(
+      workspaceId,
+      ({ manager, table }) =>
+        manager.query<{ last_message_at: Date | null }[]>(
+          `SELECT MAX("createdAt") AS last_message_at FROM ${table('agentMessage')}
+       WHERE "threadId" = $1 AND "isHidden" = false`,
+          [threadId],
+        ),
+    );
 
     return result?.last_message_at ?? null;
+  }
+
+  private getMessageSenderValues({
+    workspaceId,
+    userWorkspaceId,
+  }: {
+    workspaceId: string;
+    userWorkspaceId?: string;
+  }) {
+    const context = workspaceAuthContextStorage.getStore();
+    const applicationId =
+      isDefined(context) &&
+      isUserAuthContext(context) &&
+      context.workspace.id === workspaceId &&
+      context.userWorkspaceId === userWorkspaceId
+        ? context.application?.id
+        : undefined;
+    return {
+      senderUserWorkspaceId: userWorkspaceId ?? null,
+      senderApplicationId: applicationId ?? null,
+    };
   }
 
   async addMessage({
@@ -198,6 +317,9 @@ export class AgentChatService {
     turnId,
     id,
     workspaceId,
+    isHidden,
+    processedAt,
+    userWorkspaceId,
   }: {
     threadId: string;
     uiMessage: Omit<ExtendedUIMessage, 'id'>;
@@ -206,6 +328,9 @@ export class AgentChatService {
     turnId?: string;
     id?: string;
     workspaceId: string;
+    isHidden?: boolean;
+    processedAt?: Date;
+    userWorkspaceId?: string;
   }) {
     let actualTurnId = turnId;
 
@@ -224,7 +349,9 @@ export class AgentChatService {
       turnId: actualTurnId,
       role: uiMessage.role as AgentMessageRole,
       agentId: agentId ?? null,
-      processedAt: new Date(),
+      processedAt: processedAt ?? new Date(),
+      ...this.getMessageSenderValues({ workspaceId, userWorkspaceId }),
+      ...(isDefined(isHidden) ? { isHidden } : {}),
     };
 
     const insertResult = await this.messageRepository.insert(
@@ -255,20 +382,113 @@ export class AgentChatService {
       turnId: actualTurnId,
       role: uiMessage.role as AgentMessageRole,
       agentId: agentId ?? null,
-      processedAt: new Date(),
+      processedAt: messageValues.processedAt,
+      senderUserWorkspaceId: messageValues.senderUserWorkspaceId,
+      senderApplicationId: messageValues.senderApplicationId,
       workspaceId,
     } as AgentMessageEntity;
   }
 
-  async hasAssistantMessageForTurn({
+  async upsertAssistantMessage({
+    id,
+    threadId,
+    turnId,
+    parts,
+    workspaceId,
+  }: {
+    id: string;
+    threadId: string;
+    turnId: string;
+    parts: ExtendedUIMessage['parts'];
+    workspaceId: string;
+  }): Promise<void> {
+    await this.messageRepository.upsert(
+      workspaceId,
+      {
+        id,
+        threadId,
+        turnId,
+        role: AgentMessageRole.ASSISTANT,
+        processedAt: new Date(),
+      },
+      ['id'],
+    );
+
+    await this.messagePartRepository.delete(workspaceId, { messageId: id });
+
+    const dbParts = mapUIMessagePartsToDBParts(
+      finalizeDanglingToolParts(parts),
+      id,
+      workspaceId,
+    );
+
+    if (dbParts.length > 0) {
+      await this.messagePartRepository.insert(
+        workspaceId,
+        dbParts as QueryDeepPartialEntity<AgentMessagePartEntity>[],
+      );
+    }
+  }
+
+  async findLatestSentUserMessage({
+    threadId,
+    workspaceId,
+  }: {
+    threadId: string;
+    workspaceId: string;
+  }): Promise<Pick<AgentMessageEntity, 'id' | 'turnId'> | null> {
+    return this.messageRepository.findOne(workspaceId, {
+      where: {
+        threadId,
+        role: AgentMessageRole.USER,
+        status: AgentMessageStatus.SENT,
+      },
+      order: {
+        processedAt: { direction: 'DESC', nulls: 'LAST' },
+        createdAt: 'DESC',
+        id: 'DESC',
+      },
+      select: ['id', 'turnId'],
+    });
+  }
+
+  async hasConversationMessages({
+    threadId,
+    workspaceId,
+  }: {
+    threadId: string;
+    workspaceId: string;
+  }): Promise<boolean> {
+    const visibleMessage = await this.messageRepository.findOne(workspaceId, {
+      where: { threadId, isHidden: false },
+      select: ['id'],
+    });
+
+    return isDefined(visibleMessage);
+  }
+
+  async deleteAssistantMessagesForTurn({
     turnId,
     workspaceId,
   }: {
     turnId: string;
     workspaceId: string;
+  }): Promise<void> {
+    await this.messageRepository.delete(workspaceId, {
+      turnId,
+      role: AgentMessageRole.ASSISTANT,
+    });
+  }
+
+  async hasMessageById({
+    id,
+    workspaceId,
+  }: {
+    id: string;
+    workspaceId: string;
   }): Promise<boolean> {
     const existingMessage = await this.messageRepository.findOne(workspaceId, {
-      where: { turnId, role: AgentMessageRole.ASSISTANT },
+      where: { id },
       select: ['id'],
     });
 
@@ -279,20 +499,90 @@ export class AgentChatService {
     threadId,
     userWorkspaceId,
     workspaceId,
+    includeHidden = false,
   }: {
     threadId: string;
     userWorkspaceId: string;
     workspaceId: string;
+    includeHidden?: boolean;
   }) {
-    // getThreadById enforces ownership; messages then scoped by both
-    // threadId and workspaceId.
-    await this.getThreadById({ threadId, userWorkspaceId, workspaceId });
+    if (includeHidden) {
+      await this.getWritableThread({ threadId, userWorkspaceId, workspaceId });
+    } else {
+      await this.sharingService.getReadableThread({
+        threadId,
+        userWorkspaceId,
+        workspaceId,
+      });
+    }
 
     return this.messageRepository.find(workspaceId, {
-      where: { threadId },
+      where: { threadId, ...(includeHidden ? {} : { isHidden: false }) },
       order: { processedAt: { direction: 'ASC', nulls: 'LAST' } },
       relations: ['parts', 'parts.file'],
     });
+  }
+
+  async ensureHiddenKickoffMessage({
+    threadId,
+    workspaceId,
+    text,
+    userWorkspaceId,
+  }: {
+    threadId: string;
+    workspaceId: string;
+    text: string;
+    userWorkspaceId: string;
+  }): Promise<{ id: string; turnId: string }> {
+    const existingKickoffMessage = await this.messageRepository.findOne(
+      workspaceId,
+      {
+        where: { threadId, isHidden: true },
+        relations: ['parts'],
+      },
+    );
+
+    if (isDefined(existingKickoffMessage)) {
+      if (
+        isDefined(existingKickoffMessage.turnId) &&
+        isNonEmptyArray(existingKickoffMessage.parts)
+      ) {
+        return {
+          id: existingKickoffMessage.id,
+          turnId: existingKickoffMessage.turnId,
+        };
+      }
+
+      await this.messageRepository.delete(workspaceId, {
+        id: existingKickoffMessage.id,
+      });
+
+      if (isDefined(existingKickoffMessage.turnId)) {
+        await this.turnRepository.delete(workspaceId, {
+          id: existingKickoffMessage.turnId,
+        });
+      }
+    }
+
+    const savedMessage = await this.addMessage({
+      threadId,
+      workspaceId,
+      userWorkspaceId,
+      uiMessage: {
+        role: AgentMessageRole.USER,
+        parts: [{ type: 'text' as const, text }],
+      },
+      isHidden: true,
+    });
+
+    if (!isDefined(savedMessage.turnId)) {
+      throw new AiException(
+        'Workspace setup kickoff message was persisted without a turn',
+        AiExceptionCode.MESSAGE_NOT_FOUND,
+      );
+    }
+
+    return { id: savedMessage.id, turnId: savedMessage.turnId };
   }
 
   async queueMessage({
@@ -317,6 +607,7 @@ export class AgentChatService {
       role: AgentMessageRole.USER,
       agentId: null,
       status: AgentMessageStatus.QUEUED,
+      ...this.getMessageSenderValues({ workspaceId, userWorkspaceId }),
     };
 
     const insertResult = await this.messageRepository.insert(
@@ -371,6 +662,19 @@ export class AgentChatService {
     } as AgentMessageEntity;
   }
 
+  async hasQueuedMessages({
+    threadId,
+    workspaceId,
+  }: {
+    threadId: string;
+    workspaceId: string;
+  }): Promise<boolean> {
+    return this.messageRepository.existsBy(workspaceId, {
+      threadId,
+      status: AgentMessageStatus.QUEUED,
+    });
+  }
+
   async getQueuedMessages({
     threadId,
     workspaceId,
@@ -415,6 +719,16 @@ export class AgentChatService {
     return (result.affected ?? 0) > 0;
   }
 
+  async deleteMessage({
+    messageId,
+    workspaceId,
+  }: {
+    messageId: string;
+    workspaceId: string;
+  }): Promise<void> {
+    await this.messageRepository.delete(workspaceId, { id: messageId });
+  }
+
   async promoteQueuedMessage({
     messageId,
     threadId,
@@ -450,6 +764,244 @@ export class AgentChatService {
     return savedTurnId;
   }
 
+  async resolvePendingQuestion({
+    threadId,
+    messageId,
+    answers,
+    streamId,
+    workspaceId,
+  }: {
+    threadId: string;
+    messageId: string;
+    answers: AskQuestionAnswer[];
+    streamId: string;
+    workspaceId: string;
+  }): Promise<{
+    answerText: string;
+    turnId: string | null;
+    rollback: { partId: string; previousOutput: Record<string, unknown> };
+  }> {
+    const message = await this.messageRepository.findOne(workspaceId, {
+      where: { id: messageId, threadId },
+      relations: ['parts'],
+    });
+
+    if (!message) {
+      throw new AiException(
+        'Question message not found',
+        AiExceptionCode.MESSAGE_NOT_FOUND,
+      );
+    }
+
+    const pendingPart = (message.parts ?? []).find(
+      (part) =>
+        part.toolName === ASK_QUESTIONS_TOOL_NAME &&
+        (part.toolOutput as { result?: AskQuestionsToolResult } | null)?.result
+          ?.status === 'pending',
+    );
+
+    if (!pendingPart) {
+      throw new AiException(
+        'No pending question to answer',
+        AiExceptionCode.QUESTION_NOT_PENDING,
+      );
+    }
+
+    const previousOutput =
+      (pendingPart.toolOutput as Record<string, unknown> | null) ?? {};
+    const previousResult = previousOutput.result as
+      | AskQuestionsToolResult
+      | undefined;
+    const questions = previousResult?.questions ?? [];
+
+    this.validateQuestionAnswers(answers, questions);
+
+    const claim = await this.threadRepository.update(
+      workspaceId,
+      {
+        id: threadId,
+        pendingQuestionMessageId: messageId,
+        activeStreamId: IsNull(),
+      },
+      {
+        pendingQuestionMessageId: null,
+        activeStreamId: streamId,
+        lastStreamError: null,
+      },
+    );
+
+    if ((claim.affected ?? 0) === 0) {
+      const adopted = await this.claimOrphanedQuestion({
+        threadId,
+        messageId,
+        streamId,
+        workspaceId,
+      });
+
+      if (!adopted) {
+        throw new AiException(
+          'No pending question to answer',
+          AiExceptionCode.QUESTION_NOT_PENDING,
+        );
+      }
+    }
+
+    try {
+      await this.messagePartRepository.update(
+        workspaceId,
+        { id: pendingPart.id },
+        {
+          toolOutput: {
+            ...previousOutput,
+            success: true,
+            message: 'User answered the questions.',
+            result: {
+              questions,
+              status: 'answered',
+              answers,
+            },
+          },
+        },
+      );
+    } catch (error) {
+      await this.threadRepository
+        .update(
+          workspaceId,
+          { id: threadId, activeStreamId: streamId },
+          { pendingQuestionMessageId: messageId, activeStreamId: null },
+        )
+        .catch(() => {});
+      throw error;
+    }
+
+    const answerText = answers
+      .map((answer) => {
+        const question = questions[answer.questionIndex];
+        const value = isNonEmptyString(answer.freeText)
+          ? answer.freeText
+          : answer.selectedOptionIndices
+              .map((optionIndex) => question.options[optionIndex].label)
+              .join(', ');
+        return `${question.question}\n${value}`;
+      })
+      .join('\n\n');
+
+    return {
+      answerText,
+      turnId: message.turnId,
+      rollback: { partId: pendingPart.id, previousOutput },
+    };
+  }
+
+  private async claimOrphanedQuestion({
+    threadId,
+    messageId,
+    streamId,
+    workspaceId,
+  }: {
+    threadId: string;
+    messageId: string;
+    streamId: string;
+    workspaceId: string;
+  }): Promise<boolean> {
+    const latestAssistantMessage = await this.messageRepository.findOne(
+      workspaceId,
+      {
+        where: { threadId, role: AgentMessageRole.ASSISTANT },
+        order: {
+          processedAt: { direction: 'DESC', nulls: 'LAST' },
+          createdAt: 'DESC',
+          id: 'DESC',
+        },
+        select: ['id'],
+      },
+    );
+
+    if (latestAssistantMessage?.id !== messageId) {
+      return false;
+    }
+
+    const claim = await this.threadRepository.update(
+      workspaceId,
+      {
+        id: threadId,
+        pendingQuestionMessageId: IsNull(),
+        activeStreamId: IsNull(),
+      },
+      { activeStreamId: streamId, lastStreamError: null },
+    );
+
+    return (claim.affected ?? 0) > 0;
+  }
+
+  async restorePendingQuestion({
+    threadId,
+    messageId,
+    streamId,
+    workspaceId,
+    rollback,
+  }: {
+    threadId: string;
+    messageId: string;
+    streamId: string;
+    workspaceId: string;
+    rollback: { partId: string; previousOutput: Record<string, unknown> };
+  }): Promise<void> {
+    await this.messagePartRepository
+      .update(
+        workspaceId,
+        { id: rollback.partId },
+        { toolOutput: rollback.previousOutput },
+      )
+      .catch(() => {});
+
+    await this.threadRepository
+      .update(
+        workspaceId,
+        { id: threadId, activeStreamId: streamId },
+        { pendingQuestionMessageId: messageId, activeStreamId: null },
+      )
+      .catch(() => {});
+  }
+
+  private validateQuestionAnswers(
+    answers: AskQuestionAnswer[],
+    questions: AskQuestionItem[],
+  ): void {
+    for (const answer of answers) {
+      const question = questions[answer.questionIndex];
+
+      if (!isDefined(question)) {
+        throw new AiException(
+          'Answer references an unknown question.',
+          AiExceptionCode.INVALID_QUESTION_ANSWER,
+        );
+      }
+
+      const hasInvalidOption = answer.selectedOptionIndices.some(
+        (optionIndex) =>
+          optionIndex < 0 || optionIndex >= question.options.length,
+      );
+
+      if (hasInvalidOption) {
+        throw new AiException(
+          'Answer references an unknown option.',
+          AiExceptionCode.INVALID_QUESTION_ANSWER,
+        );
+      }
+
+      if (
+        question.allowMultiSelect !== true &&
+        answer.selectedOptionIndices.length > 1
+      ) {
+        throw new AiException(
+          'This question allows only one selection.',
+          AiExceptionCode.INVALID_QUESTION_ANSWER,
+        );
+      }
+    }
+  }
+
   async updateThreadTitle({
     threadId,
     userWorkspaceId,
@@ -470,23 +1022,12 @@ export class AgentChatService {
       );
     }
 
-    const result = await this.threadRepository.update(
-      workspaceId,
-      { id: threadId, userWorkspaceId },
-      { title: trimmed },
-    );
-
-    if (result.affected === 0) {
-      throw new AiException(
-        'Thread not found',
-        AiExceptionCode.THREAD_NOT_FOUND,
-      );
-    }
-
-    const updated = await this.getThreadById({
+    const updated = await this.sharingService.updateThreadWithAccess({
       threadId,
       userWorkspaceId,
       workspaceId,
+      operationType: 'update',
+      changes: { title: trimmed },
     });
 
     await this.broadcastThreadUpdated(updated, ['title'], userWorkspaceId);
@@ -503,30 +1044,13 @@ export class AgentChatService {
     userWorkspaceId: string;
     workspaceId: string;
   }): Promise<AgentChatThreadEntity> {
-    const thread = await this.getThreadById({
+    const thread = await this.sharingService.updateThreadWithAccess({
       threadId,
       userWorkspaceId,
       workspaceId,
+      operationType: 'soft-delete',
+      changes: { deletedAt: new Date(), activeStreamId: null },
     });
-
-    if (thread.deletedAt) {
-      return thread;
-    }
-
-    const deletedAt = new Date();
-
-    const result = await this.threadRepository.update(
-      workspaceId,
-      { id: threadId, userWorkspaceId, deletedAt: IsNull() },
-      { deletedAt, activeStreamId: null },
-    );
-
-    if ((result.affected ?? 0) === 0) {
-      return thread;
-    }
-
-    thread.deletedAt = deletedAt;
-    thread.activeStreamId = null;
 
     await this.broadcastThreadUpdated(thread, ['deletedAt'], userWorkspaceId);
 
@@ -544,27 +1068,13 @@ export class AgentChatService {
     userWorkspaceId: string;
     workspaceId: string;
   }): Promise<AgentChatThreadEntity> {
-    const thread = await this.getThreadById({
+    const thread = await this.sharingService.updateThreadWithAccess({
       threadId,
       userWorkspaceId,
       workspaceId,
+      operationType: 'restore',
+      changes: { deletedAt: null },
     });
-
-    if (!thread.deletedAt) {
-      return thread;
-    }
-
-    const result = await this.threadRepository.update(
-      workspaceId,
-      { id: threadId, userWorkspaceId, deletedAt: Not(IsNull()) },
-      { deletedAt: null },
-    );
-
-    if ((result.affected ?? 0) === 0) {
-      return thread;
-    }
-
-    thread.deletedAt = null;
 
     await this.broadcastThreadUpdated(thread, ['deletedAt'], userWorkspaceId);
 
@@ -580,27 +1090,23 @@ export class AgentChatService {
     userWorkspaceId: string;
     workspaceId: string;
   }): Promise<void> {
-    const thread = await this.threadRepository.findOne(workspaceId, {
-      where: { id: threadId, userWorkspaceId },
+    const thread = await this.sharingService.getThreadWithAccess({
+      threadId,
+      userWorkspaceId,
+      workspaceId,
+      operationType: 'delete',
     });
 
-    if (!thread) {
-      throw new AiException(
-        'Thread not found',
-        AiExceptionCode.THREAD_NOT_FOUND,
-      );
-    }
-
-    const result = await this.threadRepository.delete(workspaceId, {
-      id: threadId,
+    const deleted = await this.sharingService.deleteThreadWithShares({
+      workspaceId,
+      threadId,
       userWorkspaceId,
     });
 
-    if ((result.affected ?? 0) === 0) {
+    if (!deleted) {
       this.logger.warn(
         `hardDeleteThread: thread ${threadId} vanished between fetch and delete`,
       );
-
       return;
     }
 
@@ -613,7 +1119,10 @@ export class AgentChatService {
           recordId: threadId,
           recipientUserWorkspaceIds: [userWorkspaceId],
           properties: {
-            before: serializeThreadForBroadcast(thread, null),
+            before: serializeAgentChatThreadForBroadcast({
+              thread,
+              lastMessageAt: null,
+            }),
           },
         },
       ],
@@ -646,7 +1155,7 @@ export class AgentChatService {
     userWorkspaceId: string;
     workspaceId: string;
   }): Promise<void> {
-    const thread = await this.getThreadById({
+    const thread = await this.getWritableThread({
       threadId,
       userWorkspaceId,
       workspaceId,
@@ -668,7 +1177,7 @@ export class AgentChatService {
     userWorkspaceId: string;
     workspaceId: string;
   }): Promise<void> {
-    const thread = await this.getThreadById({
+    const thread = await this.getWritableThread({
       threadId,
       userWorkspaceId,
       workspaceId,
@@ -693,6 +1202,14 @@ export class AgentChatService {
     updatedFields: (keyof AgentChatThreadDTO)[],
     userWorkspaceId: string,
   ): Promise<void> {
+    const permissions = await this.sharingService.getPermissions({
+      workspaceId: thread.workspaceId,
+      userWorkspaceId,
+      threadId: thread.id,
+    });
+    if (!permissions.canRead) {
+      return;
+    }
     const lastMessageAt = await this.getLastMessageAtForThread({
       threadId: thread.id,
       workspaceId: thread.workspaceId,
@@ -708,7 +1225,10 @@ export class AgentChatService {
           recipientUserWorkspaceIds: [userWorkspaceId],
           properties: {
             updatedFields,
-            after: serializeThreadForBroadcast(thread, lastMessageAt),
+            after: serializeAgentChatThreadForBroadcast({
+              thread,
+              lastMessageAt,
+            }),
           },
         },
       ],
@@ -719,10 +1239,12 @@ export class AgentChatService {
     threadId,
     messageContent,
     workspaceId,
+    userWorkspaceId,
   }: {
     threadId: string;
     messageContent: string;
     workspaceId: string;
+    userWorkspaceId: string;
   }): Promise<string | null> {
     const thread = await this.threadRepository.findOne(workspaceId, {
       where: { id: threadId },
@@ -735,7 +1257,7 @@ export class AgentChatService {
     const title = await this.titleGenerationService.generateThreadTitle(
       messageContent,
       workspaceId,
-      thread.userWorkspaceId,
+      userWorkspaceId,
     );
 
     await this.threadRepository.update(

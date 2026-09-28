@@ -7,8 +7,8 @@ import { EventLogTable } from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
 import { Repository } from 'typeorm';
 
-import { ClickHouseService } from 'src/database/clickHouse/clickHouse.service';
-import { formatDateTimeForClickHouse } from 'src/database/clickHouse/clickHouse.util';
+import { ClickHouseService } from 'src/database/clickhouse/clickhouse.service';
+import { formatDateTimeForClickHouse } from 'src/database/clickhouse/utils/format-date-time-for-clickhouse.util';
 import { BillingService } from 'src/engine/core-modules/billing/services/billing.service';
 import { EnterprisePlanService } from 'src/engine/core-modules/enterprise/services/enterprise-plan.service';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
@@ -43,6 +43,7 @@ export class EventLogsService {
   async queryEventLogs(
     workspaceId: string,
     input: EventLogQueryInput,
+    { callingApplicationId }: { callingApplicationId?: string } = {},
   ): Promise<EventLogQueryResult> {
     await this.validateAccess(workspaceId, input.table);
 
@@ -56,6 +57,14 @@ export class EventLogsService {
 
     const whereClauses: string[] = ['"workspaceId" = {workspaceId:String}'];
     const params: Record<string, unknown> = { workspaceId };
+
+    if (
+      input.table === EventLogTable.APPLICATION_LOG &&
+      isDefined(callingApplicationId)
+    ) {
+      whereClauses.push('"applicationId" = {callingApplicationId:String}');
+      params.callingApplicationId = callingApplicationId;
+    }
 
     await this.applyFilters(
       whereClauses,
@@ -93,6 +102,13 @@ export class EventLogsService {
       LIMIT {limit:Int32}
     `;
 
+    const recordsAtLastTimestampQuery = `
+      SELECT *
+      FROM ${tableName}
+      WHERE ${filterWhereClause} AND "timestamp" = {lastRecordTimestamp:DateTime64(3)}
+      LIMIT {maxLimit:Int32}
+    `;
+
     params.limit = limit + 1;
 
     const [records, countResult] = await Promise.all([
@@ -102,12 +118,37 @@ export class EventLogsService {
 
     const totalCount = countResult[0]?.totalCount ?? 0;
     const hasNextPage = records.length > limit;
+    const lastRecordTimestamp = records[limit - 1]?.timestamp;
+    const hasMoreRecordsAtLastTimestamp =
+      hasNextPage && records[limit].timestamp === lastRecordTimestamp;
 
-    if (hasNextPage) {
-      records.pop();
+    let pageRecords = records.slice(0, limit);
+
+    if (hasMoreRecordsAtLastTimestamp) {
+      params.lastRecordTimestamp = lastRecordTimestamp;
+      params.maxLimit = MAX_LIMIT;
+
+      const recordsAtLastTimestamp = await this.clickHouseService.select<
+        Record<string, unknown>
+      >(recordsAtLastTimestampQuery, params);
+      const pageRecordsAtLastTimestamp = pageRecords.filter(
+        (record) => record.timestamp === lastRecordTimestamp,
+      );
+
+      if (recordsAtLastTimestamp.length >= pageRecordsAtLastTimestamp.length) {
+        pageRecords = [
+          ...pageRecords.filter(
+            (record) => record.timestamp !== lastRecordTimestamp,
+          ),
+          ...recordsAtLastTimestamp,
+        ];
+      }
     }
 
-    const normalizedRecords = normalizeEventLogRecords(records, input.table);
+    const normalizedRecords = normalizeEventLogRecords(
+      pageRecords,
+      input.table,
+    );
     const lastRecord = normalizedRecords[normalizedRecords.length - 1];
     const endCursor =
       hasNextPage && lastRecord

@@ -1,135 +1,80 @@
-import { Test, type TestingModule } from '@nestjs/testing';
-
 import { Readable } from 'stream';
 
-import { FileStorageDriverFactory } from 'src/engine/core-modules/file-storage/file-storage-driver.factory';
-import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
+import { type ExceptionHandlerService } from 'src/engine/core-modules/exception-handler/exception-handler.service';
+import { type FileStorageDriverFactory } from 'src/engine/core-modules/file-storage/file-storage-driver.factory';
+import { type TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
 import { DefaultAiCatalogService } from 'src/engine/metadata-modules/ai/ai-models/services/default-ai-catalog.service';
 
-const mockReadFile = jest.fn();
+const buildService = (storedCatalog?: string) => {
+  const captureExceptions = jest.fn();
+
+  const service = new DefaultAiCatalogService(
+    {
+      get: () =>
+        storedCatalog === undefined ? undefined : 'config/ai-catalog.json',
+    } as unknown as TwentyConfigService,
+    {
+      getCurrentDriver: () => ({
+        readFile: async () => Readable.from([Buffer.from(storedCatalog ?? '')]),
+      }),
+    } as unknown as FileStorageDriverFactory,
+    { captureExceptions } as unknown as ExceptionHandlerService,
+  );
+
+  return { service, captureExceptions };
+};
+
+const readableProvider = {
+  npm: '@ai-sdk/openai',
+  apiKey: '{{OPENAI_API_KEY}}',
+  models: [{ name: 'gpt-5.6-luna', label: 'GPT-5.6 Luna' }],
+};
 
 describe('DefaultAiCatalogService', () => {
-  let service: DefaultAiCatalogService;
-  let mockConfigService: jest.Mocked<TwentyConfigService>;
-
-  beforeEach(async () => {
-    jest.clearAllMocks();
-
-    mockConfigService = {
-      get: jest.fn().mockReturnValue(undefined),
-    } as any;
-
-    const mockDriverFactory = {
-      getCurrentDriver: jest.fn().mockReturnValue({ readFile: mockReadFile }),
-    };
-
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        DefaultAiCatalogService,
-        { provide: TwentyConfigService, useValue: mockConfigService },
-        { provide: FileStorageDriverFactory, useValue: mockDriverFactory },
-      ],
-    }).compile();
-
-    service = module.get(DefaultAiCatalogService);
-  });
-
-  describe('onModuleInit', () => {
-    it('should use built-in catalog when AI_CATALOG_STORAGE_PATH is not set', async () => {
-      await service.onModuleInit();
-
-      const providers = service.getDefaultAiCatalog();
-
-      expect(providers).toBeDefined();
-      expect(Object.keys(providers).length).toBeGreaterThan(0);
-      expect(mockReadFile).not.toHaveBeenCalled();
-    });
-
-    it('should load catalog from storage when AI_CATALOG_STORAGE_PATH is set', async () => {
-      const catalog = JSON.stringify({
-        customProvider: {
-          npm: '@ai-sdk/openai',
+  it('keeps the providers it can read when the stored catalog names one it cannot', async () => {
+    const { service, captureExceptions } = buildService(
+      JSON.stringify({
+        openai: readableProvider,
+        'future-provider': {
+          npm: '@ai-sdk/future-provider',
           models: [
-            {
-              name: 'custom-model',
-              label: 'Custom Model',
-              inputCostPerMillionTokens: 1,
-              outputCostPerMillionTokens: 2,
-              contextWindowTokens: 4096,
-              maxOutputTokens: 1024,
-            },
+            { name: 'future-model', label: 'Future', kind: 'future-kind' },
           ],
         },
-      });
+      }),
+    );
 
-      mockConfigService.get.mockImplementation((key: string) => {
-        if (key === 'AI_CATALOG_STORAGE_PATH') return 'config/ai-catalog.json';
+    await service.onModuleInit();
 
-        return undefined;
-      });
+    const catalog = service.getDefaultAiCatalog();
 
-      mockReadFile.mockResolvedValue(Readable.from([Buffer.from(catalog)]));
+    expect(Object.keys(catalog)).toEqual(['openai']);
+    expect(catalog.openai.models?.map((model) => model.name)).toEqual([
+      'gpt-5.6-luna',
+    ]);
+    expect(captureExceptions).toHaveBeenCalledTimes(1);
+    expect(captureExceptions.mock.calls[0][0][0].message).toContain(
+      'future-provider',
+    );
+  });
 
-      await service.onModuleInit();
+  it('serves nothing and reports when the stored catalog cannot be parsed', async () => {
+    const { service, captureExceptions } = buildService('{ not json');
 
-      const providers = service.getDefaultAiCatalog();
+    await service.onModuleInit();
 
-      expect(Object.keys(providers)).toEqual(['customProvider']);
-      expect(providers['customProvider'].name).toBe('customProvider');
-      expect(providers['customProvider'].models?.[0].source).toBe('catalog');
-      expect(mockReadFile).toHaveBeenCalledWith({
-        filePath: 'config/ai-catalog.json',
-      });
-    });
+    expect(service.getDefaultAiCatalog()).toEqual({});
+    expect(captureExceptions).toHaveBeenCalledTimes(1);
+  });
 
-    it('should reset catalog to empty object when storage read fails', async () => {
-      mockConfigService.get.mockImplementation((key: string) => {
-        if (key === 'AI_CATALOG_STORAGE_PATH') return 'config/ai-catalog.json';
+  it('uses the built-in catalog when no stored catalog is configured', async () => {
+    const { service, captureExceptions } = buildService();
 
-        return undefined;
-      });
+    await service.onModuleInit();
 
-      mockReadFile.mockRejectedValue(new Error('Network error'));
-
-      await service.onModuleInit();
-
-      expect(service.getDefaultAiCatalog()).toEqual({});
-    });
-
-    it('should reset catalog to empty object when storage returns invalid JSON', async () => {
-      mockConfigService.get.mockImplementation((key: string) => {
-        if (key === 'AI_CATALOG_STORAGE_PATH') return 'config/ai-catalog.json';
-
-        return undefined;
-      });
-
-      mockReadFile.mockResolvedValue(
-        Readable.from([Buffer.from('not valid json')]),
-      );
-
-      await service.onModuleInit();
-
-      expect(service.getDefaultAiCatalog()).toEqual({});
-    });
-
-    it('should reset catalog to empty object when payload fails Zod validation', async () => {
-      const invalidCatalog = JSON.stringify({
-        badProvider: { models: 'not-an-array' },
-      });
-
-      mockConfigService.get.mockImplementation((key: string) => {
-        if (key === 'AI_CATALOG_STORAGE_PATH') return 'config/ai-catalog.json';
-
-        return undefined;
-      });
-
-      mockReadFile.mockResolvedValue(
-        Readable.from([Buffer.from(invalidCatalog)]),
-      );
-
-      await service.onModuleInit();
-
-      expect(service.getDefaultAiCatalog()).toEqual({});
-    });
+    expect(Object.keys(service.getDefaultAiCatalog()).length).toBeGreaterThan(
+      0,
+    );
+    expect(captureExceptions).not.toHaveBeenCalled();
   });
 });
