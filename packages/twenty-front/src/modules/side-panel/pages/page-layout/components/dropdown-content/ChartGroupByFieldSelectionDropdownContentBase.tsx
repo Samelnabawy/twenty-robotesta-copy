@@ -1,3 +1,4 @@
+import { SelectOptionIcon } from '@/ui/input/components/SelectOptionIcon';
 import { useObjectMetadataItems } from '@/object-metadata/hooks/useObjectMetadataItems';
 import { type FieldMetadataItem } from '@/object-metadata/types/FieldMetadataItem';
 import { isHiddenSystemField } from '@/object-metadata/utils/isHiddenSystemField';
@@ -29,7 +30,7 @@ import {
   isFieldMetadataSupportedInGroupBy,
 } from 'twenty-shared/utils';
 import { useIcons } from 'twenty-ui/icon';
-import { MenuItemSelect } from 'twenty-ui/navigation';
+import { ListItem } from 'twenty-ui/primitives/navigation';
 import { RelationType } from '~/generated-metadata/graphql';
 import { filterBySearchQuery } from '~/utils/filterBySearchQuery';
 
@@ -242,6 +243,44 @@ export const ChartGroupByFieldSelectionDropdownContentBase = <
     closeDropdown();
   };
 
+  const handleSelectRelationRecord = () => {
+    if (!isDefined(selectedRelationField)) {
+      return;
+    }
+
+    updateCurrentWidgetConfig({
+      configToUpdate: buildChartGroupByFieldConfigUpdate({
+        configuration,
+        fieldMetadataIdKey,
+        subFieldNameKey,
+        fieldId: selectedRelationField.id,
+        subFieldName: null,
+        objectMetadataItem: sourceObjectMetadataItem,
+        objectMetadataItems,
+      }),
+    });
+    closeDropdown();
+  };
+
+  const handleSelectMorphTargetRecord = ({
+    perTargetFieldId,
+  }: {
+    perTargetFieldId: string;
+  }) => {
+    updateCurrentWidgetConfig({
+      configToUpdate: buildChartGroupByFieldConfigUpdate({
+        configuration,
+        fieldMetadataIdKey,
+        subFieldNameKey,
+        fieldId: perTargetFieldId,
+        subFieldName: null,
+        objectMetadataItem: sourceObjectMetadataItem,
+        objectMetadataItems,
+      }),
+    });
+    closeDropdown();
+  };
+
   if (isDefined(selectedMorphField)) {
     return (
       <ChartGroupByFieldSelectionMorphRelationFieldView
@@ -250,6 +289,7 @@ export const ChartGroupByFieldSelectionDropdownContentBase = <
         currentSubFieldName={currentSubFieldName}
         onBack={handleBackFromMorph}
         onSelectTargetSubField={handleSelectMorphTargetSubField}
+        onSelectTargetRecord={handleSelectMorphTargetRecord}
       />
     );
   }
@@ -258,9 +298,17 @@ export const ChartGroupByFieldSelectionDropdownContentBase = <
     return (
       <ChartGroupByFieldSelectionRelationFieldView
         relationField={selectedRelationField}
-        currentSubFieldName={currentSubFieldName}
+        currentSubFieldName={
+          selectedRelationField.id === currentGroupByFieldMetadataId
+            ? currentSubFieldName
+            : undefined
+        }
+        isCurrentGroupByField={
+          selectedRelationField.id === currentGroupByFieldMetadataId
+        }
         onBack={handleBackFromRelation}
         onSelectSubField={handleSelectRelationSubField}
+        onSelectRecord={handleSelectRelationRecord}
       />
     );
   }
@@ -294,12 +342,14 @@ export const ChartGroupByFieldSelectionDropdownContentBase = <
         >
           {isSecondaryAxisGroupBy && (
             <SelectableListItem itemId="none" onEnter={handleSelectNone}>
-              <MenuItemSelect
-                text={t`None`}
-                selected={!isDefined(currentGroupByFieldMetadataId)}
+              <ListItem
                 focused={selectedItemId === 'none'}
                 onClick={handleSelectNone}
-              />
+                role="option"
+                aria-selected={!isDefined(currentGroupByFieldMetadataId)}
+                selected={!isDefined(currentGroupByFieldMetadataId)}
+                indicator="check"
+              >{t`None`}</ListItem>
             </SelectableListItem>
           )}
 
@@ -311,25 +361,36 @@ export const ChartGroupByFieldSelectionDropdownContentBase = <
                 handleSelectField(fieldMetadataItem);
               }}
             >
-              <MenuItemSelect
-                text={fieldMetadataItem.label}
+              <ListItem
+                focused={selectedItemId === fieldMetadataItem.id}
+                onClick={() => {
+                  handleSelectField(fieldMetadataItem);
+                }}
+                role="option"
+                aria-selected={
+                  !isCompositeFieldType(fieldMetadataItem.type) &&
+                  !isFieldRelation(fieldMetadataItem) &&
+                  !isFieldMorphRelation(fieldMetadataItem) &&
+                  currentGroupByFieldMetadataId === fieldMetadataItem.id
+                }
                 selected={
                   !isCompositeFieldType(fieldMetadataItem.type) &&
                   !isFieldRelation(fieldMetadataItem) &&
                   !isFieldMorphRelation(fieldMetadataItem) &&
                   currentGroupByFieldMetadataId === fieldMetadataItem.id
                 }
-                focused={selectedItemId === fieldMetadataItem.id}
-                LeftIcon={getIcon(fieldMetadataItem.icon)}
-                hasSubMenu={
+                indicator="check"
+                hasSubmenu={
                   isCompositeFieldType(fieldMetadataItem.type) ||
                   isFieldRelation(fieldMetadataItem) ||
                   isFieldMorphRelation(fieldMetadataItem)
                 }
-                onClick={() => {
-                  handleSelectField(fieldMetadataItem);
-                }}
-              />
+                startIcon={
+                  <SelectOptionIcon Icon={getIcon(fieldMetadataItem.icon)} />
+                }
+              >
+                {fieldMetadataItem.label}
+              </ListItem>
             </SelectableListItem>
           ))}
         </SelectableList>

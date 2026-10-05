@@ -1,6 +1,8 @@
 export type OnboardingConfig = {
   importContactsCreditsReward: number;
-  inviteTeamMaxCreditsReward: number;
   inviteTeamCreditsRewardPerUser: number;
+  installAppsCreditsReward: number;
+  createProfileCreditsReward: number;
   upgradeCreditsReward: number;
+  inviteTeamMaxInvites: number;
 };

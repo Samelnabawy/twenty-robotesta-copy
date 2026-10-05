@@ -1,18 +1,31 @@
 import { AiChatCompactionIndicator } from '@/ai/components/AiChatCompactionIndicator';
+import { AiChatInitialLoadingIndicator } from '@/ai/components/AiChatInitialLoadingIndicator';
 import { CodeExecutionDisplay } from '@/ai/components/CodeExecutionDisplay';
-import { RoutingStatusDisplay } from '@/ai/components/RoutingStatusDisplay';
 import { ThinkingStepsDisplay } from '@/ai/components/ThinkingStepsDisplay';
-import { IconDotsVertical } from 'twenty-ui/icon';
 
-import { LazyMarkdownRenderer } from '@/ai/components/LazyMarkdownRenderer';
-import { ToolStepRenderer } from '@/ai/components/ToolStepRenderer';
+import { AiChatFormStatusRenderer } from '@/ai/components/AiChatFormStatusRenderer';
+import { AiChatQuestionStatusRenderer } from '@/ai/components/AiChatQuestionStatusRenderer';
+import { AiChatToolCallApprovalStatusRenderer } from '@/ai/components/AiChatToolCallApprovalStatusRenderer';
+import { AiChatToolWidget } from '@/ai/components/AiChatToolWidget';
+import { LazyMarkdownContent } from '@/ai/components/LazyMarkdownRenderer';
+import { useFrontComponentIdByToolName } from '@/ai/hooks/useFrontComponentIdByToolName';
+import { getEffectiveToolName } from '@/ai/utils/getEffectiveToolName';
+import { shouldToolPartRenderStandalone } from '@/ai/utils/shouldToolPartRenderStandalone';
 import { groupContiguousThinkingStepParts } from '@/ai/utils/groupContiguousThinkingStepParts';
-import { isCodeInterpreterToolPart } from '@/ai/utils/isCodeInterpreterToolPart';
+import { isEmptyReasoningPart } from '@/ai/utils/isEmptyReasoningPart';
+import { isHiddenCompleteWorkspaceSetupToolPart } from '@/ai/utils/isHiddenCompleteWorkspaceSetupToolPart';
 import { styled } from '@linaria/react';
-import { isToolUIPart } from 'ai';
-import { type ExtendedUIMessagePart } from 'twenty-shared/ai';
-import { useContext } from 'react';
-import { ThemeContext, themeCssVariables } from 'twenty-ui/theme-constants';
+import { getToolName, isToolUIPart } from 'ai';
+import {
+  ASK_QUESTION_TOOL_NAME,
+  ASK_QUESTIONS_TOOL_NAME,
+  type ExtendedUIMessagePart,
+  isSucceededCompleteWorkspaceSetupToolPart,
+  PROPOSE_TOOL_CALL_TOOL_NAME,
+  REQUEST_FORM_TOOL_NAME,
+} from 'twenty-shared/ai';
+import { isDefined } from 'twenty-shared/utils';
+import { themeCssVariables } from 'twenty-ui/theme';
 
 const StyledMessagePartsContainer = styled.div`
   display: flex;
@@ -20,45 +33,18 @@ const StyledMessagePartsContainer = styled.div`
   gap: ${themeCssVariables.spacing[1]};
 `;
 
-const StyledLoadingIconContainer = styled.div`
-  align-items: center;
-  border: 1px solid ${themeCssVariables.border.color.light};
-  border-radius: ${themeCssVariables.border.radius.md};
-  display: flex;
-  justify-content: center;
-  padding-inline: ${themeCssVariables.spacing[1]};
-`;
-
-const StyledLoadingIconWrapper = styled.span`
-  color: ${themeCssVariables.font.color.light};
-  display: flex;
-  transform: rotate(90deg);
-`;
-
-const InitialLoadingIndicator = () => {
-  const { theme } = useContext(ThemeContext);
-
-  return (
-    <StyledLoadingIconContainer>
-      <StyledLoadingIconWrapper>
-        <IconDotsVertical size={theme.icon.size.xl} />
-      </StyledLoadingIconWrapper>
-    </StyledLoadingIconContainer>
-  );
-};
-
 const MessagePartRenderer = ({
   part,
+  frontComponentIdByToolName,
   isStreaming,
 }: {
   part: ExtendedUIMessagePart;
+  frontComponentIdByToolName: Map<string, string>;
   isStreaming: boolean;
 }) => {
   switch (part.type) {
     case 'text':
-      return <LazyMarkdownRenderer text={part.text} />;
-    case 'data-routing-status':
-      return <RoutingStatusDisplay data={part.data} />;
+      return <LazyMarkdownContent text={part.text} />;
     case 'data-compaction':
       return <AiChatCompactionIndicator />;
     case 'data-code-execution':
@@ -76,7 +62,47 @@ const MessagePartRenderer = ({
       );
     default:
       if (isToolUIPart(part)) {
-        return <ToolStepRenderer toolPart={part} isStreaming={isStreaming} />;
+        if (
+          getToolName(part) === ASK_QUESTION_TOOL_NAME ||
+          getToolName(part) === ASK_QUESTIONS_TOOL_NAME
+        ) {
+          return (
+            <AiChatQuestionStatusRenderer
+              toolPart={part}
+              isStreaming={isStreaming}
+            />
+          );
+        }
+
+        if (getToolName(part) === PROPOSE_TOOL_CALL_TOOL_NAME) {
+          return (
+            <AiChatToolCallApprovalStatusRenderer
+              toolPart={part}
+              isStreaming={isStreaming}
+            />
+          );
+        }
+
+        if (getToolName(part) === REQUEST_FORM_TOOL_NAME) {
+          return (
+            <AiChatFormStatusRenderer
+              toolPart={part}
+              isStreaming={isStreaming}
+            />
+          );
+        }
+
+        const frontComponentId = frontComponentIdByToolName.get(
+          getEffectiveToolName(part),
+        );
+
+        return isDefined(frontComponentId) ? (
+          <AiChatToolWidget
+            toolPart={part}
+            frontComponentId={frontComponentId}
+            isStreaming={isStreaming}
+          />
+        ) : null;
       }
       return null;
   }
@@ -91,18 +117,45 @@ export const AiChatAssistantMessageRenderer = ({
   isLastMessageStreaming: boolean;
   hasError?: boolean;
 }) => {
+  const frontComponentIdByToolName = useFrontComponentIdByToolName();
+
   const hasCodeExecutionData = messageParts.some(
     (part) => part.type === 'data-code-execution',
+  );
+  const hasSucceededCompleteWorkspaceSetupToolPart = messageParts.some(
+    isSucceededCompleteWorkspaceSetupToolPart,
   );
   const filteredParts = messageParts.filter(
     (part) =>
       part.type !== 'data-thread-title' &&
-      !(hasCodeExecutionData && isCodeInterpreterToolPart(part)),
+      !isEmptyReasoningPart(part) &&
+      !isHiddenCompleteWorkspaceSetupToolPart(part) &&
+      !(
+        hasCodeExecutionData &&
+        isToolUIPart(part) &&
+        getEffectiveToolName(part) === 'code_interpreter'
+      ),
   );
-  const renderItems = groupContiguousThinkingStepParts(filteredParts);
+  const renderItems = groupContiguousThinkingStepParts(
+    filteredParts,
+    (part) =>
+      isToolUIPart(part) &&
+      shouldToolPartRenderStandalone(
+        part,
+        frontComponentIdByToolName.get(getEffectiveToolName(part)),
+      ),
+  );
+
+  const lastRenderItemIndex = renderItems.length - 1;
 
   if (!renderItems.length && !hasError) {
-    return <InitialLoadingIndicator />;
+    const hasOnlyHiddenReasoning =
+      !isLastMessageStreaming && messageParts.some(isEmptyReasoningPart);
+
+    return hasSucceededCompleteWorkspaceSetupToolPart ||
+      hasOnlyHiddenReasoning ? null : (
+      <AiChatInitialLoadingIndicator />
+    );
   }
 
   return (
@@ -122,11 +175,17 @@ export const AiChatAssistantMessageRenderer = ({
                     nextRenderItem.part.type === 'text' &&
                     nextRenderItem.part.text.trim().length > 0,
                 )}
+              isTrailingWhileStreaming={
+                isLastMessageStreaming &&
+                !hasError &&
+                index === lastRenderItemIndex
+              }
             />
           ) : (
             <MessagePartRenderer
               key={index}
               part={renderItem.part}
+              frontComponentIdByToolName={frontComponentIdByToolName}
               isStreaming={isLastMessageStreaming}
             />
           ),
