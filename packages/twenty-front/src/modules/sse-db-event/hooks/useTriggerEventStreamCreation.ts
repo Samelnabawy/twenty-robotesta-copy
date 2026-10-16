@@ -1,3 +1,6 @@
+import { dispatchBrowserEvent } from '@/browser-event/utils/dispatchBrowserEvent';
+import { dispatchQueueJobEventsFromSseToBrowserEvents } from '@/sse-db-event/utils/dispatchQueueJobEventsFromSseToBrowserEvents';
+import { SSE_CLIENT_RECONNECTED_EVENT_NAME } from '@/sse-db-event/constants/SseClientReconnectedEventName';
 import { ON_EVENT_SUBSCRIPTION } from '@/sse-db-event/graphql/subscriptions/OnEventSubscription';
 import { useDispatchMetadataEventsFromSseToBrowserEvents } from '@/sse-db-event/hooks/useDispatchMetadataEventsFromSseToBrowserEvents';
 import { useDispatchObjectRecordEventsFromSseToBrowserEvents } from '@/sse-db-event/hooks/useDispatchObjectRecordEventsFromSseToBrowserEvents';
@@ -10,6 +13,7 @@ import { shouldDestroyEventStreamState } from '@/sse-db-event/states/shouldDestr
 import { sseClientState } from '@/sse-db-event/states/sseClientState';
 import { sseEventStreamIdState } from '@/sse-db-event/states/sseEventStreamIdState';
 import { sseEventStreamReadyState } from '@/sse-db-event/states/sseEventStreamReadyState';
+import { isCurrentEventStream } from '@/sse-db-event/utils/isCurrentEventStream';
 import { isGracefullyHandledEventStreamError } from '@/sse-db-event/utils/isGracefullyHandledEventStreamError';
 import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
 import { captureException } from '@sentry/react';
@@ -67,7 +71,24 @@ export const useTriggerEventStreamCreation = () => {
     store.set(sseEventStreamIdState.atom, newSseEventStreamId);
     store.set(sseEventStreamReadyState.atom, false);
 
+    const isRecreatedEventStream = isDefined(
+      store.get(lastSseEventReceivedTimestampState.atom),
+    );
+
     let hasReceivedFirstEvent = false;
+
+    const handleFirstEventReceived = () => {
+      if (hasReceivedFirstEvent) {
+        return;
+      }
+
+      hasReceivedFirstEvent = true;
+      store.set(sseEventStreamReadyState.atom, true);
+
+      if (isRecreatedEventStream) {
+        dispatchBrowserEvent(SSE_CLIENT_RECONNECTED_EVENT_NAME);
+      }
+    };
 
     const dispose = sseClient.subscribe(
       {
@@ -97,6 +118,7 @@ export const useTriggerEventStreamCreation = () => {
             ) {
               captureException(
                 new Error(
+                  // oxlint-disable-next-line lingui/no-unlocalized-strings -- This is a stable event-stream diagnostic reported to Sentry.
                   `SSE subscription error: ${value.errors[0]?.message}`,
                 ),
               );
@@ -107,105 +129,55 @@ export const useTriggerEventStreamCreation = () => {
             return;
           }
 
-          if (!hasReceivedFirstEvent) {
-            hasReceivedFirstEvent = true;
-            store.set(sseEventStreamReadyState.atom, true);
-          }
-
-          const eventSubscription = value?.data?.onEventSubscription;
-
-          const objectRecordEventsWithQueryIds =
-            eventSubscription?.objectRecordEventsWithQueryIds ?? [];
-
-          const metadataEvents = eventSubscription?.metadataEvents ?? [];
-
-          const objectRecordEvents = objectRecordEventsWithQueryIds.map(
-            (item) => item.objectRecordEvent,
-          );
-
-          triggerOptimisticEffectFromSseEvents({
-            objectRecordEvents,
-          });
-
-          dispatchObjectRecordEventsFromSseToBrowserEvents(
-            objectRecordEventsWithQueryIds,
-          );
-
-          dispatchMetadataEventsFromSseToBrowserEvents(metadataEvents);
-        },
-        error: (error) => {
-          captureException(error);
-          store.set(shouldDestroyEventStreamState.atom, true);
-        },
-        complete: () => {
-          store.set(shouldDestroyEventStreamState.atom, true);
-        },
-      },
-      {
-        message: ({ data, event }) => {
-          const result = data as ExecutionResult<{
-            onEventSubscription: EventSubscription;
-          }>;
-
           try {
-            if (event === 'next') {
-              store.set(lastSseEventReceivedTimestampState.atom, Date.now());
+            handleFirstEventReceived();
 
-              if (isDefined(result?.errors)) {
-                const extensions = getGraphqlErrorExtensionsFromError(
-                  result.errors[0],
-                );
+            const eventSubscription = value?.data?.onEventSubscription;
 
-                if (
-                  !isGracefullyHandledEventStreamError({
-                    subCode: extensions?.subCode,
-                    code: extensions?.code,
-                  })
-                ) {
-                  for (const error of result.errors) {
-                    captureException(error);
-                  }
-                }
+            const objectRecordEventsWithQueryIds =
+              eventSubscription?.objectRecordEventsWithQueryIds ?? [];
 
-                store.set(shouldDestroyEventStreamState.atom, true);
-              } else {
-                if (!hasReceivedFirstEvent) {
-                  hasReceivedFirstEvent = true;
-                  store.set(sseEventStreamReadyState.atom, true);
-                }
+            const metadataEvents = eventSubscription?.metadataEvents ?? [];
 
-                const objectRecordEventsWithQueryIds =
-                  result?.data?.onEventSubscription
-                    ?.objectRecordEventsWithQueryIds ?? [];
+            const queueJobEvents = eventSubscription?.queueJobEvents ?? [];
 
-                const objectRecordEvents = objectRecordEventsWithQueryIds.map(
-                  (objectRecordEventWithQueryIds) => {
-                    return objectRecordEventWithQueryIds.objectRecordEvent;
-                  },
-                );
+            const objectRecordEvents = objectRecordEventsWithQueryIds.map(
+              (item) => item.objectRecordEvent,
+            );
 
-                triggerOptimisticEffectFromSseEvents({
-                  objectRecordEvents,
-                });
+            dispatchMetadataEventsFromSseToBrowserEvents(metadataEvents);
 
-                dispatchObjectRecordEventsFromSseToBrowserEvents(
-                  objectRecordEventsWithQueryIds,
-                );
+            dispatchQueueJobEventsFromSseToBrowserEvents(queueJobEvents);
 
-                const metadataEvents =
-                  result?.data?.onEventSubscription?.metadataEvents ?? [];
+            triggerOptimisticEffectFromSseEvents({
+              objectRecordEvents,
+            });
 
-                dispatchMetadataEventsFromSseToBrowserEvents(metadataEvents);
-              }
-            }
+            dispatchObjectRecordEventsFromSseToBrowserEvents(
+              objectRecordEventsWithQueryIds,
+            );
           } catch (error) {
             const errorProcessingSSEMessage = new Error(
+              // oxlint-disable-next-line lingui/no-unlocalized-strings -- This is a stable event-stream diagnostic reported to Sentry.
               'Error while processing SSE message',
               { cause: error instanceof Error ? error : undefined },
             );
 
             captureException(errorProcessingSSEMessage);
           }
+        },
+        error: (error) => {
+          captureException(error);
+          store.set(shouldDestroyEventStreamState.atom, true);
+        },
+        complete: () => {
+          if (
+            !isCurrentEventStream({ store, eventStreamId: newSseEventStreamId })
+          ) {
+            return;
+          }
+
+          store.set(shouldDestroyEventStreamState.atom, true);
         },
       },
     );

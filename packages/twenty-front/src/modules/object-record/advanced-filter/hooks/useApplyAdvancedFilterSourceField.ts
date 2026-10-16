@@ -19,11 +19,6 @@ type ApplyAdvancedFilterSourceFieldParams = {
   recordFilterId: string;
 };
 
-// Creates a leaf advanced filter from a source field selection. Composite
-// and many-to-one relation sources are handled by their own specialized
-// hooks (useApplyAdvancedFilterCompositeSubField,
-// useApplyAdvancedFilterRelationTargetField) — callers branch to those
-// before reaching this hook.
 export const useApplyAdvancedFilterSourceField = () => {
   const setSelectedOperandInDropdown = useSetAtomComponentState(
     selectedOperandInDropdownComponentState,
@@ -71,6 +66,8 @@ export const useApplyAdvancedFilterSourceField = () => {
     });
 
     if (!isDefined(defaultOperand)) {
+      // Error text is used for locale-independent issue grouping.
+      // oxlint-disable-next-line lingui/no-unlocalized-strings
       throw new Error(`No valid operand found for filter type: ${filterType}`);
     }
 

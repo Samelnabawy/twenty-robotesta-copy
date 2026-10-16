@@ -12,14 +12,15 @@ export const TidyUpWorkflowSingleRecordCommand = () => {
   const { selectedRecords } = useHeadlessCommandContextApi();
 
   const recordId = selectedRecords[0]?.id;
-  const { tidyUpWorkflowVersion } = useTidyUpWorkflowVersion();
   const instanceId = getWorkflowVisualizerComponentInstanceId({
     recordId: recordId ?? '',
   });
+  const { tidyUpWorkflowVersion } = useTidyUpWorkflowVersion(instanceId);
   const { getUpdatableWorkflowVersion } =
     useGetUpdatableWorkflowVersionOrThrow(instanceId);
 
   if (!isDefined(recordId)) {
+    // oxlint-disable-next-line lingui/no-unlocalized-strings -- This is an internal command precondition diagnostic.
     throw new Error('Record ID is required to tidy up workflow');
   }
 
@@ -35,7 +36,14 @@ export const TidyUpWorkflowSingleRecordCommand = () => {
 
     const workflowVersionId = await getUpdatableWorkflowVersion();
 
-    await tidyUpWorkflowVersion(workflowVersionId, workflowDiagram);
+    const tidiedUpDiagram = await tidyUpWorkflowVersion(
+      workflowVersionId,
+      workflowDiagram,
+    );
+
+    if (isDefined(tidiedUpDiagram)) {
+      store.set(workflowDiagramAtom, tidiedUpDiagram);
+    }
   };
 
   return <HeadlessEngineCommandWrapperEffect execute={handleExecute} />;

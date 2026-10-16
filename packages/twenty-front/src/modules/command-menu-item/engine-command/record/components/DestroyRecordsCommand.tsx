@@ -3,10 +3,15 @@ import { useHeadlessCommandContextApi } from '@/command-menu-item/engine-command
 import { DEFAULT_QUERY_PAGE_SIZE } from '@/object-record/constants/DefaultQueryPageSize';
 import { useIncrementalDestroyManyRecords } from '@/object-record/hooks/useIncrementalDestroyManyRecords';
 import { useRemoveSelectedRecordsFromRecordBoard } from '@/object-record/record-board/hooks/useRemoveSelectedRecordsFromRecordBoard';
-import { useResetTableRowSelection } from '@/object-record/record-table/hooks/internal/useResetTableRowSelection';
+import { PLACEHOLDER_RECORD_INDEX_ID } from '@/object-record/record-index/constants/PlaceholderRecordIndexId';
+import { useResetRecordSelection } from '@/object-record/record-selection/hooks/useResetRecordSelection';
 import { useSidePanelMenu } from '@/side-panel/hooks/useSidePanelMenu';
 import { t } from '@lingui/core/macro';
-import { AppPath, type RecordGqlOperationFilter } from 'twenty-shared/types';
+import {
+  AppPath,
+  CoreObjectNameSingular,
+  type RecordGqlOperationFilter,
+} from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
 import { useNavigateApp } from '~/hooks/useNavigateApp';
 
@@ -19,10 +24,9 @@ export const DestroyRecordsCommand = () => {
     isInSidePanel,
   } = useHeadlessCommandContextApi();
 
-  if (!isDefined(recordIndexId) || !isDefined(objectMetadataItem)) {
-    throw new Error(
-      'Record index ID and object metadata are required to destroy records',
-    );
+  if (!isDefined(objectMetadataItem)) {
+    // oxlint-disable-next-line lingui/no-unlocalized-strings -- This is an internal command precondition diagnostic.
+    throw new Error('Object metadata is required to destroy records');
   }
 
   const isSingleRecord = selectedRecords.length === 1;
@@ -30,9 +34,13 @@ export const DestroyRecordsCommand = () => {
   const navigateApp = useNavigateApp();
   const { closeSidePanelMenu } = useSidePanelMenu();
 
-  const { resetTableRowSelection } = useResetTableRowSelection(recordIndexId);
+  const { resetRecordSelection } = useResetRecordSelection(
+    recordIndexId ?? PLACEHOLDER_RECORD_INDEX_ID,
+  );
   const { removeSelectedRecordsFromRecordBoard } =
-    useRemoveSelectedRecordsFromRecordBoard(recordIndexId);
+    useRemoveSelectedRecordsFromRecordBoard(
+      recordIndexId ?? PLACEHOLDER_RECORD_INDEX_ID,
+    );
 
   const noMatchFilter: RecordGqlOperationFilter = { id: { in: [] } };
 
@@ -53,11 +61,13 @@ export const DestroyRecordsCommand = () => {
   });
 
   const handleExecute = async () => {
-    removeSelectedRecordsFromRecordBoard();
-    resetTableRowSelection();
+    if (isDefined(recordIndexId)) {
+      removeSelectedRecordsFromRecordBoard();
+      resetRecordSelection();
+    }
 
     if (!isDefined(graphqlFilter)) {
-      throw new Error('Cannot destroy records without a valid filter');
+      throw new Error(t`Cannot destroy records without a valid filter`);
     }
 
     if (!isSingleRecord || isInSidePanel) {
@@ -66,7 +76,12 @@ export const DestroyRecordsCommand = () => {
 
     await incrementalDestroyManyRecords();
 
-    if (!isSingleRecord || isInSidePanel) {
+    // The chat page moves on to another chat by itself once its chat is gone
+    if (
+      !isSingleRecord ||
+      isInSidePanel ||
+      objectMetadataItem.nameSingular === CoreObjectNameSingular.AgentChatThread
+    ) {
       return;
     }
 
