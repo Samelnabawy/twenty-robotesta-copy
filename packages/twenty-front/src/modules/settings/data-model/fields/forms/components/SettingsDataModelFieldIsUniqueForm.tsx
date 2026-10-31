@@ -1,13 +1,14 @@
 import { Controller, useFormContext } from 'react-hook-form';
 
 import { useFieldMetadataItemById } from '@/object-metadata/hooks/useFieldMetadataItemById';
+import { useGetIsMetadataItemCustom } from '@/object-metadata/hooks/useGetIsMetadataItemCustom';
 import { useObjectMetadataItem } from '@/object-metadata/hooks/useObjectMetadataItem';
 import { SettingsOptionCardContentSelect } from '@/settings/components/SettingsOptions/SettingsOptionCardContentSelect';
 import { canBeUnique } from '@/settings/data-model/fields/forms/utils/canBeUnique';
 import { t } from '@lingui/core/macro';
 import { type FieldMetadataType } from 'twenty-shared/types';
 import { IconKey } from 'twenty-ui/icon';
-import { Toggle } from 'twenty-ui/input';
+import { Switch } from 'twenty-ui/primitives/input';
 
 type SettingsDataModelFieldIsUniqueFormValues = {
   isUnique: boolean;
@@ -29,6 +30,8 @@ export const SettingsDataModelFieldIsUniqueForm = ({
   const { control } =
     useFormContext<SettingsDataModelFieldIsUniqueFormValues>();
 
+  const getIsMetadataItemCustom = useGetIsMetadataItemCustom();
+
   const { objectMetadataItem } = useObjectMetadataItem({
     objectNameSingular,
   });
@@ -40,7 +43,7 @@ export const SettingsDataModelFieldIsUniqueForm = ({
   const hasStandardUniqueIndex = objectMetadataItem.indexMetadatas.some(
     (index) =>
       index.isUnique &&
-      !index.isCustom &&
+      !getIsMetadataItemCustom(index) &&
       index.indexFieldMetadatas?.some(
         (field) => field.fieldMetadataId === existingFieldMetadataId,
       ),
@@ -65,10 +68,11 @@ export const SettingsDataModelFieldIsUniqueForm = ({
               title={t`Unique`}
               description={t`Prevent from assigning the same value to different records`}
             >
-              <Toggle
-                toggleSize="small"
-                value={isUnique}
-                onChange={(value) => onChange(value)}
+              <Switch
+                aria-label={t`Unique`}
+                size="sm"
+                checked={isUnique}
+                onCheckedChange={(value) => onChange(value)}
                 disabled={disabled || hasStandardUniqueIndex}
               />
             </SettingsOptionCardContentSelect>

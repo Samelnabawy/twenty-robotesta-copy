@@ -25,12 +25,15 @@ export class CreateRoleTargetActionHandlerService extends WorkspaceMigrationRunn
     allFlatEntityMaps,
     flatApplication,
     workspaceId,
+    preallocatedIdByUniversalIdentifierByMetadataName,
   }: WorkspaceMigrationActionRunnerArgs<UniversalCreateRoleTargetAction>): Promise<FlatCreateRoleTargetAction> {
-    const { roleId } = resolveUniversalRelationIdentifiersToIds({
-      flatEntityMaps: allFlatEntityMaps,
-      metadataName: action.metadataName,
-      universalForeignKeyValues: action.flatEntity,
-    });
+    const { roleId, agentId, webhookId } =
+      resolveUniversalRelationIdentifiersToIds({
+        flatEntityMaps: allFlatEntityMaps,
+        metadataName: action.metadataName,
+        universalForeignKeyValues: action.flatEntity,
+        preallocatedIdByUniversalIdentifierByMetadataName,
+      });
 
     const emptyUniversalForeignKeyAggregators =
       getUniversalFlatEntityEmptyForeignKeyAggregators({
@@ -42,6 +45,8 @@ export class CreateRoleTargetActionHandlerService extends WorkspaceMigrationRunn
       flatEntity: {
         ...action.flatEntity,
         roleId,
+        agentId,
+        webhookId,
         applicationId: flatApplication.id,
         id: action.id ?? v4(),
         workspaceId,

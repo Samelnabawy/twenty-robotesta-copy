@@ -5,8 +5,6 @@ describe('isObjectMetadataReadOnly', () => {
     const result = isObjectMetadataReadOnly({
       objectPermissions: {
         canUpdateObjectRecords: true,
-        objectMetadataId: '123',
-        restrictedFields: {},
       },
       objectMetadataItem: {
         isUIEditable: true,
@@ -21,8 +19,6 @@ describe('isObjectMetadataReadOnly', () => {
     const result = isObjectMetadataReadOnly({
       objectPermissions: {
         canUpdateObjectRecords: false,
-        objectMetadataId: '123',
-        restrictedFields: {},
       },
       objectMetadataItem: {
         isUIEditable: true,
@@ -37,8 +33,6 @@ describe('isObjectMetadataReadOnly', () => {
     const result = isObjectMetadataReadOnly({
       objectPermissions: {
         canUpdateObjectRecords: true,
-        objectMetadataId: '123',
-        restrictedFields: {},
       },
       objectMetadataItem: {
         isUIEditable: false,
@@ -53,8 +47,6 @@ describe('isObjectMetadataReadOnly', () => {
     const result = isObjectMetadataReadOnly({
       objectPermissions: {
         canUpdateObjectRecords: true,
-        objectMetadataId: '123',
-        restrictedFields: {},
       },
       objectMetadataItem: {
         isUIEditable: true,
@@ -65,22 +57,9 @@ describe('isObjectMetadataReadOnly', () => {
     expect(result).toBe(true);
   });
 
-  it('should return false if object is managed by application', () => {
+  it('should return false without object permissions when the object is OPEN', () => {
     const result = isObjectMetadataReadOnly({
       objectMetadataItem: {
-        applicationId: 'applicationId',
-        isUIEditable: true,
-        isRemote: false,
-      },
-    });
-
-    expect(result).toBe(false);
-  });
-
-  it('should return false if object is custom', () => {
-    const result = isObjectMetadataReadOnly({
-      objectMetadataItem: {
-        applicationId: undefined,
         isUIEditable: true,
         isRemote: false,
       },

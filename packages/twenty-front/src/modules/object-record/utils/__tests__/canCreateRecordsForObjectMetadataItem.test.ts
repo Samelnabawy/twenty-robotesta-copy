@@ -3,9 +3,7 @@ import { canCreateRecordsForObjectMetadataItem } from '@/object-record/utils/can
 const creatableObjectMetadataItem = {
   isUICreatable: true,
   isUIEditable: true,
-  isSystem: false,
   isRemote: false,
-  applicationId: 'applicationId',
 };
 
 const objectPermissionsAllowingUpdate = {
@@ -15,7 +13,7 @@ const objectPermissionsAllowingUpdate = {
 };
 
 describe('canCreateRecordsForObjectMetadataItem', () => {
-  it('should return true for a creatable, editable, non-system, non-remote object with update permission', () => {
+  it('should return true for a creatable, editable, non-remote object with update permission', () => {
     const result = canCreateRecordsForObjectMetadataItem({
       objectPermissions: objectPermissionsAllowingUpdate,
       objectMetadataItem: creatableObjectMetadataItem,
@@ -46,18 +44,6 @@ describe('canCreateRecordsForObjectMetadataItem', () => {
     });
 
     expect(result).toBe(false);
-  });
-
-  it('should return true for a UI-creatable system object (isSystem only controls Data-Model visibility)', () => {
-    const result = canCreateRecordsForObjectMetadataItem({
-      objectPermissions: objectPermissionsAllowingUpdate,
-      objectMetadataItem: {
-        ...creatableObjectMetadataItem,
-        isSystem: true,
-      },
-    });
-
-    expect(result).toBe(true);
   });
 
   it('should return false when the object is remote', () => {

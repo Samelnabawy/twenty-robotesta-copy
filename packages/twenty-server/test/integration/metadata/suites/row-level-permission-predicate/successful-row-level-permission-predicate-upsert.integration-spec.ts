@@ -2,8 +2,10 @@ import { findManyObjectMetadata } from 'test/integration/metadata/suites/object-
 import { createOneRole } from 'test/integration/metadata/suites/role/utils/create-one-role.util';
 import { deleteOneRole } from 'test/integration/metadata/suites/role/utils/delete-one-role.util';
 import { upsertRowLevelPermissionPredicates } from 'test/integration/metadata/suites/row-level-permission-predicate/utils/upsert-row-level-permission-predicates.util';
+import { updateFeatureFlag } from 'test/integration/metadata/suites/utils/update-feature-flag.util';
 import { jestExpectToBeDefined } from 'test/utils/jest-expect-to-be-defined.util.test';
 import {
+  FeatureFlagKey,
   RowLevelPermissionPredicateGroupLogicalOperator,
   RowLevelPermissionPredicateOperand,
 } from 'twenty-shared/types';
@@ -14,6 +16,8 @@ import { type UpsertRowLevelPermissionPredicatesInput } from 'src/engine/metadat
 describe('Row Level Permission Predicate upsert should succeed', () => {
   let companyObjectMetadataId: string;
   let companyNameFieldMetadataId: string;
+  let personObjectMetadataId: string;
+  let personCompanyFieldMetadataId: string;
   let createdRoleId: string;
 
   beforeAll(async () => {
@@ -49,6 +53,21 @@ describe('Row Level Permission Predicate upsert should succeed', () => {
 
     jestExpectToBeDefined(nameField);
     companyNameFieldMetadataId = nameField.id;
+
+    const personObjectMetadata = objects.find(
+      (object: { nameSingular: string }) => object.nameSingular === 'person',
+    );
+
+    jestExpectToBeDefined(personObjectMetadata);
+    jestExpectToBeDefined(personObjectMetadata.fieldsList);
+    personObjectMetadataId = personObjectMetadata.id;
+
+    const personCompanyField = personObjectMetadata.fieldsList.find(
+      (field: { name: string }) => field.name === 'company',
+    );
+
+    jestExpectToBeDefined(personCompanyField);
+    personCompanyFieldMetadataId = personCompanyField.id;
 
     const { data: roleData } = await createOneRole({
       expectToFail: false,
@@ -117,6 +136,54 @@ describe('Row Level Permission Predicate upsert should succeed', () => {
     );
   });
 
+  it('should upsert a predicate reaching a field through a relation', async () => {
+    const input: UpsertRowLevelPermissionPredicatesInput = {
+      roleId: createdRoleId,
+      objectMetadataId: personObjectMetadataId,
+      predicates: [
+        {
+          relationFieldMetadataId: personCompanyFieldMetadataId,
+          fieldMetadataId: companyNameFieldMetadataId,
+          operand: RowLevelPermissionPredicateOperand.CONTAINS,
+          value: 'Acme',
+        },
+      ],
+      predicateGroups: [],
+    };
+
+    await updateFeatureFlag({
+      featureFlag: FeatureFlagKey.IS_ROW_LEVEL_PERMISSION_RELATION_HOP_ENABLED,
+      value: true,
+      expectToFail: false,
+    });
+
+    try {
+      const { data } = await upsertRowLevelPermissionPredicates({
+        expectToFail: false,
+        input,
+      });
+
+      expect(data.upsertRowLevelPermissionPredicates.predicates).toHaveLength(
+        1,
+      );
+      expect(
+        data.upsertRowLevelPermissionPredicates.predicates[0],
+      ).toMatchObject({
+        objectMetadataId: personObjectMetadataId,
+        relationFieldMetadataId: personCompanyFieldMetadataId,
+        fieldMetadataId: companyNameFieldMetadataId,
+        value: 'Acme',
+      });
+    } finally {
+      await updateFeatureFlag({
+        featureFlag:
+          FeatureFlagKey.IS_ROW_LEVEL_PERMISSION_RELATION_HOP_ENABLED,
+        value: false,
+        expectToFail: false,
+      });
+    }
+  });
+
   it('should upsert predicates with all fields', async () => {
     const input: UpsertRowLevelPermissionPredicatesInput = {
       roleId: createdRoleId,
@@ -124,7 +191,7 @@ describe('Row Level Permission Predicate upsert should succeed', () => {
       predicates: [
         {
           fieldMetadataId: companyNameFieldMetadataId,
-          operand: RowLevelPermissionPredicateOperand.IS,
+          operand: RowLevelPermissionPredicateOperand.CONTAINS,
           value: 'Test Company',
           subFieldName: null,
           workspaceMemberFieldMetadataId: null,
@@ -147,7 +214,7 @@ describe('Row Level Permission Predicate upsert should succeed', () => {
         id: expect.any(String),
         fieldMetadataId: companyNameFieldMetadataId,
         objectMetadataId: companyObjectMetadataId,
-        operand: RowLevelPermissionPredicateOperand.IS,
+        operand: RowLevelPermissionPredicateOperand.CONTAINS,
         value: 'Test Company',
         roleId: createdRoleId,
       },
@@ -290,7 +357,7 @@ describe('Row Level Permission Predicate upsert should succeed', () => {
         {
           id: createdPredicateId,
           fieldMetadataId: companyNameFieldMetadataId,
-          operand: RowLevelPermissionPredicateOperand.IS,
+          operand: RowLevelPermissionPredicateOperand.DOES_NOT_CONTAIN,
           value: 'Updated Value',
         },
       ],
@@ -315,7 +382,7 @@ describe('Row Level Permission Predicate upsert should succeed', () => {
       updateData.upsertRowLevelPermissionPredicates.predicates[0],
     ).toMatchObject({
       id: createdPredicateId,
-      operand: RowLevelPermissionPredicateOperand.IS,
+      operand: RowLevelPermissionPredicateOperand.DOES_NOT_CONTAIN,
       value: 'Updated Value',
     });
 
@@ -348,10 +415,15 @@ describe('Row Level Permission Predicate upsert should succeed', () => {
       ],
     };
 
-    await upsertRowLevelPermissionPredicates({
+    const { data: createData } = await upsertRowLevelPermissionPredicates({
       expectToFail: false,
       input: createInput,
     });
+
+    const createdPredicateId =
+      createData.upsertRowLevelPermissionPredicates.predicates[0].id;
+    const createdPredicateGroupId =
+      createData.upsertRowLevelPermissionPredicates.predicateGroups[0].id;
 
     const deleteInput: UpsertRowLevelPermissionPredicatesInput = {
       roleId: createdRoleId,
@@ -371,6 +443,31 @@ describe('Row Level Permission Predicate upsert should succeed', () => {
     expect(
       deleteData.upsertRowLevelPermissionPredicates.predicateGroups,
     ).toHaveLength(0);
+
+    const recreateInput: UpsertRowLevelPermissionPredicatesInput = {
+      roleId: createdRoleId,
+      objectMetadataId: companyObjectMetadataId,
+      predicates: [{ ...createInput.predicates[0], id: createdPredicateId }],
+      predicateGroups: [
+        { ...createInput.predicateGroups[0], id: createdPredicateGroupId },
+      ],
+    };
+
+    const { data: recreateData } = await upsertRowLevelPermissionPredicates({
+      expectToFail: false,
+      input: recreateInput,
+    });
+
+    expect(
+      recreateData.upsertRowLevelPermissionPredicates.predicates.map(
+        ({ id }: { id: string }) => id,
+      ),
+    ).toEqual([createdPredicateId]);
+    expect(
+      recreateData.upsertRowLevelPermissionPredicates.predicateGroups.map(
+        ({ id }: { id: string }) => id,
+      ),
+    ).toEqual([createdPredicateGroupId]);
   });
 
   it('should upsert predicates with predicate groups', async () => {

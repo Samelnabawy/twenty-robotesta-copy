@@ -3,6 +3,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { type ToolSet } from 'ai';
 import { PermissionFlagType } from 'twenty-shared/constants';
 
+import { getReachableApplications } from 'src/engine/core-modules/application/utils/get-reachable-applications.util';
 import { type GenerateDescriptorOptions } from 'src/engine/core-modules/tool-provider/interfaces/generate-descriptor-options.type';
 import { type ToolProvider } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider.interface';
 import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
@@ -33,7 +34,15 @@ export class WorkflowToolProvider implements ToolProvider {
   ) {}
 
   async isAvailable(context: ToolProviderContext): Promise<boolean> {
-    if (!this.workflowToolService) {
+    // Workspace workflows can call any application, so only callers reaching them all get these tools
+    const reachableApplications = getReachableApplications({
+      callingApplication: context.application,
+      operation: 'trigger',
+      workspaceCustomApplicationId:
+        context.authContext?.workspace.workspaceCustomApplicationId,
+    });
+
+    if (!this.workflowToolService || reachableApplications.type !== 'all') {
       return false;
     }
 
@@ -94,9 +103,10 @@ export class WorkflowToolProvider implements ToolProvider {
       return null;
     }
 
-    return this.workflowToolService.generateWorkflowTools(
-      context.workspaceId,
-      context.rolePermissionConfig,
-    );
+    return this.workflowToolService.generateWorkflowTools({
+      workspaceId: context.workspaceId,
+      rolePermissionConfig: context.rolePermissionConfig,
+      userWorkspaceId: context.userWorkspaceId,
+    });
   }
 }
