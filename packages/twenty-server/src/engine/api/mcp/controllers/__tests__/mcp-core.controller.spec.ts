@@ -16,6 +16,7 @@ import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twent
 import { type UserEntity } from 'src/engine/core-modules/user/user.entity';
 import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
 import { WorkspaceCacheStorageService } from 'src/engine/workspace-cache-storage/workspace-cache-storage.service';
+import { AccessPolicyService } from 'src/engine/permissions/access-policy/access-policy.service';
 
 describe('McpCoreController', () => {
   let controller: McpCoreController;
@@ -56,6 +57,7 @@ describe('McpCoreController', () => {
           useValue: { get: jest.fn().mockReturnValue('http://localhost:3000') },
         },
         McpAuthGuard,
+        { provide: AccessPolicyService, useValue: {} },
       ],
     }).compile();
 
@@ -72,6 +74,16 @@ describe('McpCoreController', () => {
     const mockUser = { id: 'user-1' } as UserEntity;
     const mockUserWorkspaceId = 'user-workspace-1';
     const mockApiKey = { id: 'api-key-1' } as FlatApiKey;
+    const mockHttpRequest = {
+      workspace: mockWorkspace,
+      apiKey: mockApiKey,
+    } as unknown as import('express').Request;
+    const mockAuthContext = {
+      type: 'apiKey',
+      workspace: mockWorkspace,
+      apiKey: mockApiKey,
+    };
+
     const mockRes = {
       status: jest.fn().mockReturnThis(),
       setHeader: jest.fn(),
@@ -112,19 +124,61 @@ describe('McpCoreController', () => {
         mockUser,
         mockUserWorkspaceId,
         undefined,
+        undefined,
+        mockHttpRequest,
         mockRes,
       );
 
       expect(mcpProtocolService.handleMCPCoreQuery).toHaveBeenCalledWith(
         mockRequest,
         {
+          authContext: mockAuthContext,
           workspace: mockWorkspace,
           userId: mockUser.id,
           userWorkspaceId: mockUserWorkspaceId,
           apiKey: mockApiKey,
+          application: undefined,
+          isDirectMode: true,
         },
       );
       expect(result).toEqual(mockResponse);
+      expect(mockHttpRequest).toMatchObject({
+        mcpMethod: 'tools/call',
+        mcpToolName: 'testTool',
+      });
+    });
+
+    it('should fall back to meta mode with ?mode=meta', async () => {
+      const mockRequest: JsonRpc = {
+        jsonrpc: '2.0',
+        method: 'tools/list',
+        id: '124',
+      };
+
+      mcpProtocolService.handleMCPCoreQuery.mockResolvedValue({
+        id: '124',
+        jsonrpc: '2.0',
+        result: { tools: [] },
+      });
+
+      await controller.handleMcpCore(
+        mockRequest,
+        mockWorkspace,
+        mockApiKey,
+        mockUser,
+        mockUserWorkspaceId,
+        undefined,
+        undefined,
+        mockHttpRequest,
+        mockRes,
+        'meta',
+      );
+
+      expect(mcpProtocolService.handleMCPCoreQuery).toHaveBeenCalledTimes(1);
+      expect(mcpProtocolService.handleMCPCoreQuery).toHaveBeenCalledWith(
+        mockRequest,
+        expect.objectContaining({ isDirectMode: false }),
+      );
     });
 
     it('should handle initialize method', async () => {
@@ -158,16 +212,21 @@ describe('McpCoreController', () => {
         mockUser,
         mockUserWorkspaceId,
         undefined,
+        undefined,
+        mockHttpRequest,
         mockRes,
       );
 
       expect(mcpProtocolService.handleMCPCoreQuery).toHaveBeenCalledWith(
         mockRequest,
         {
+          authContext: mockAuthContext,
           workspace: mockWorkspace,
           userId: mockUser.id,
           userWorkspaceId: mockUserWorkspaceId,
           apiKey: mockApiKey,
+          application: undefined,
+          isDirectMode: true,
         },
       );
       expect(result).toEqual(mockResponse);
@@ -203,16 +262,21 @@ describe('McpCoreController', () => {
         mockUser,
         mockUserWorkspaceId,
         undefined,
+        undefined,
+        mockHttpRequest,
         mockRes,
       );
 
       expect(mcpProtocolService.handleMCPCoreQuery).toHaveBeenCalledWith(
         mockRequest,
         {
+          authContext: mockAuthContext,
           workspace: mockWorkspace,
           userId: mockUser.id,
           userWorkspaceId: mockUserWorkspaceId,
           apiKey: mockApiKey,
+          application: undefined,
+          isDirectMode: true,
         },
       );
       expect(result).toEqual(mockResponse);
@@ -233,6 +297,8 @@ describe('McpCoreController', () => {
         mockUser,
         mockUserWorkspaceId,
         undefined,
+        undefined,
+        mockHttpRequest,
         mockRes,
       );
 
@@ -266,16 +332,20 @@ describe('McpCoreController', () => {
         undefined,
         undefined,
         undefined,
+        undefined,
+        mockHttpRequest,
         mockRes,
       );
 
       expect(mcpProtocolService.handleMCPCoreQuery).toHaveBeenCalledWith(
         mockRequest,
         {
+          authContext: mockAuthContext,
           workspace: mockWorkspace,
           userId: undefined,
           userWorkspaceId: undefined,
           apiKey: mockApiKey,
+          isDirectMode: true,
         },
       );
       expect(result).toEqual(mockResponse);
@@ -306,11 +376,12 @@ describe('McpCoreController', () => {
         mockApiKey,
         mockUser,
         mockUserWorkspaceId,
+        undefined,
         'application/json, text/event-stream',
+        mockHttpRequest,
         mockRes,
       );
 
-      // SSE path returns nothing — response is written directly
       expect(result).toBeUndefined();
       expect(mockRes.setHeader).toHaveBeenCalledWith(
         'Content-Type',
@@ -332,14 +403,16 @@ describe('McpCoreController', () => {
         `event: message\ndata: ${JSON.stringify(mockResponse)}\n\n`,
       );
       expect(mockRes.end).toHaveBeenCalled();
-      // sseWriter callback should be passed to protocol service
       expect(mcpProtocolService.handleMCPCoreQuery).toHaveBeenCalledWith(
         mockRequest,
         {
+          authContext: mockAuthContext,
           workspace: mockWorkspace,
           userId: mockUser.id,
           userWorkspaceId: mockUserWorkspaceId,
           apiKey: mockApiKey,
+          application: undefined,
+          isDirectMode: true,
         },
         expect.any(Function),
       );
@@ -366,7 +439,9 @@ describe('McpCoreController', () => {
         mockApiKey,
         mockUser,
         mockUserWorkspaceId,
+        undefined,
         'application/json',
+        mockHttpRequest,
         mockRes,
       );
 
@@ -390,7 +465,9 @@ describe('McpCoreController', () => {
         mockApiKey,
         mockUser,
         mockUserWorkspaceId,
+        undefined,
         'application/json, text/event-stream',
+        mockHttpRequest,
         mockRes,
       );
 
