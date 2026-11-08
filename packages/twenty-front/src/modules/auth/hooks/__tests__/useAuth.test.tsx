@@ -8,13 +8,25 @@ import {
   email,
   mocks,
   password,
+  queries,
   results,
   token,
 } from '@/auth/hooks/__mocks__/useAuth';
+import { affiliatePartnerNameState } from '@/auth/states/affiliatePartnerNameState';
+import { isEmailVerificationRequiredState } from '@/client-config/states/isEmailVerificationRequiredState';
+import {
+  type CurrentUser,
+  currentUserState,
+} from '@/auth/states/currentUserState';
+import {
+  type CurrentWorkspace,
+  currentWorkspaceState,
+} from '@/auth/states/currentWorkspaceState';
 import { returnToPathState } from '@/auth/states/returnToPathState';
-import { SnackBarComponentInstanceContext } from '@/ui/feedback/snack-bar-manager/contexts/SnackBarComponentInstanceContext';
 import { renderHook } from '@testing-library/react';
 import { getDefaultStore } from 'jotai';
+import { WorkspaceActivationStatus } from 'twenty-shared/workspace';
+import { ToastProvider } from 'twenty-ui/components/feedback';
 
 const redirectSpy = jest.fn();
 
@@ -63,11 +75,7 @@ jest.mock('@/domain-manager/hooks/useLastAuthenticatedWorkspaceDomain', () => ({
 const Wrapper = ({ children }: { children: ReactNode }) => (
   <MockedProvider mocks={Object.values(mocks)}>
     <MemoryRouter>
-      <SnackBarComponentInstanceContext.Provider
-        value={{ instanceId: 'test-instance-id' }}
-      >
-        {children}
-      </SnackBarComponentInstanceContext.Provider>
+      <ToastProvider>{children}</ToastProvider>
     </MemoryRouter>
   </MockedProvider>
 );
@@ -88,6 +96,8 @@ describe('useAuth', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     getDefaultStore().set(returnToPathState.atom, '');
+    getDefaultStore().set(affiliatePartnerNameState.atom, null);
+    getDefaultStore().set(isEmailVerificationRequiredState.atom, false);
   });
 
   it('should return login token object', async () => {
@@ -184,6 +194,13 @@ describe('useAuth', () => {
 
   it('should handle sign-out', async () => {
     sessionStorage.setItem('lingering-key', 'should-be-cleared');
+    getDefaultStore().set(currentWorkspaceState.atom, {
+      id: 'workspace-id',
+      activationStatus: WorkspaceActivationStatus.SUSPENDED,
+    } as CurrentWorkspace);
+    getDefaultStore().set(currentUserState.atom, {
+      id: 'user-id',
+    } as CurrentUser);
 
     const { result } = renderHooks();
 
@@ -192,6 +209,8 @@ describe('useAuth', () => {
     });
 
     expect(sessionStorage.length).toBe(0);
+    expect(getDefaultStore().get(currentWorkspaceState.atom)).toBeNull();
+    expect(getDefaultStore().get(currentUserState.atom)).toBeNull();
   });
 
   it('should handle credential sign-up', async () => {
@@ -205,5 +224,64 @@ describe('useAuth', () => {
     });
 
     expect(mocks.signUpInWorkspace.result).toHaveBeenCalled();
+  });
+
+  it('should send the stored partner with a credential sign-up', async () => {
+    getDefaultStore().set(affiliatePartnerNameState.atom, {
+      partner: 'northwind',
+    });
+    getDefaultStore().set(isEmailVerificationRequiredState.atom, true);
+
+    const signUpResult = jest.fn(() => ({
+      data: {
+        signUp: {
+          __typename: 'AvailableWorkspacesAndAccessTokens',
+          availableWorkspaces: {
+            __typename: 'AvailableWorkspaces',
+            availableWorkspacesForSignIn: [],
+            availableWorkspacesForSignUp: [],
+          },
+          tokens: {
+            __typename: 'AuthTokenPair',
+            accessOrWorkspaceAgnosticToken: {
+              __typename: 'AuthToken',
+              token,
+              expiresAt: 'expiresAt',
+            },
+            refreshToken: {
+              __typename: 'AuthToken',
+              token,
+              expiresAt: 'expiresAt',
+            },
+          },
+        },
+      },
+    }));
+
+    const { result } = renderHook(() => useAuth(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <MockedProvider
+          mocks={[
+            {
+              request: { query: queries.signup, variables: () => true },
+              result: signUpResult,
+            },
+          ]}
+        >
+          <MemoryRouter>
+            <ToastProvider>{children}</ToastProvider>
+          </MemoryRouter>
+        </MockedProvider>
+      ),
+    });
+
+    await act(async () => {
+      await result.current.signUpWithCredentials(email, password);
+    });
+
+    expect(signUpResult).toHaveBeenCalledTimes(1);
+    expect(signUpResult).toHaveBeenCalledWith(
+      expect.objectContaining({ email, affiliatePartnerName: 'northwind' }),
+    );
   });
 });
