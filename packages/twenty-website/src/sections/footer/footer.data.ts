@@ -38,8 +38,6 @@ export type FooterSocialLink = {
   icon: IconComponent;
 };
 
-// Sitemap includes Customers — it exists in the nav but was missing from the
-// old footer.
 export const FOOTER: {
   navGroups: readonly FooterNavGroup[];
   socialLinks: readonly FooterSocialLink[];
@@ -50,9 +48,12 @@ export const FOOTER: {
       title: msg`Sitemap`,
       links: [
         { label: msg`Home`, href: '/' },
+        { label: msg`Product`, href: '/product' },
         { label: msg`Pricing`, href: '/pricing' },
         { label: msg`Customers`, href: '/customers' },
         { label: msg`Partners`, href: '/partners' },
+        { label: msg`Become an integrator`, href: '/partners/integrators' },
+        { label: msg`Become a creator`, href: '/partners/creators' },
         { label: msg`Why Twenty`, href: '/why-twenty' },
       ],
     },

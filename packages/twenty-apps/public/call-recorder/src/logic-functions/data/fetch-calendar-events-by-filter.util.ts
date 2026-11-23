@@ -7,7 +7,7 @@ import {
   fetchAllNodes,
   type ConnectionPage,
 } from 'src/logic-functions/data/fetch-all-nodes.util';
-import { isNonEmptyString } from 'src/logic-functions/utils/is-non-empty-string.util';
+import { resolveConferenceLinkUrl } from 'src/logic-functions/domain/resolve-conference-link-url.util';
 import { stripRestrictedFieldValue } from 'src/logic-functions/data/strip-restricted-field-value.util';
 
 type CalendarEventNode = {
@@ -18,11 +18,16 @@ type CalendarEventNode = {
   endsAt?: string | null;
   iCalUid?: string | null;
   conferenceLink?: { primaryLinkUrl?: string | null } | null;
+  location?: string | null;
+  description?: string | null;
   callRecorderPreference?: string | null;
+  calendarChannelEventAssociations?: {
+    edges?: { node?: { calendarChannelId?: string | null } | null }[] | null;
+  } | null;
 };
 
 export const fetchCalendarEventsByFilter = async (
-  client: CoreApiClient,
+  client: Pick<CoreApiClient, 'query'>,
   filter: Record<string, unknown>,
 ): Promise<CalendarEventRecord[]> => {
   const calendarEventNodes = await fetchAllNodes<CalendarEventNode>(
@@ -49,7 +54,12 @@ export const fetchCalendarEventsByFilter = async (
               conferenceLink: {
                 primaryLinkUrl: true,
               },
+              location: true,
+              description: true,
               callRecorderPreference: true,
+              calendarChannelEventAssociations: {
+                edges: { node: { calendarChannelId: true } },
+              },
             },
           },
         },
@@ -68,13 +78,20 @@ export const fetchCalendarEventsByFilter = async (
     startsAt: calendarEvent.startsAt ?? undefined,
     endsAt: calendarEvent.endsAt ?? undefined,
     iCalUid: calendarEvent.iCalUid ?? undefined,
-    conferenceLinkUrl: isNonEmptyString(
-      calendarEvent.conferenceLink?.primaryLinkUrl,
-    )
-      ? calendarEvent.conferenceLink.primaryLinkUrl
-      : undefined,
+    conferenceLinkUrl: resolveConferenceLinkUrl({
+      conferenceLinkUrl: calendarEvent.conferenceLink?.primaryLinkUrl,
+      location: stripRestrictedFieldValue(calendarEvent.location ?? undefined),
+      description: stripRestrictedFieldValue(
+        calendarEvent.description ?? undefined,
+      ),
+    }),
     callRecorderPreference: isString(calendarEvent.callRecorderPreference)
       ? calendarEvent.callRecorderPreference
       : undefined,
+    calendarChannelIds: (
+      calendarEvent.calendarChannelEventAssociations?.edges ?? []
+    )
+      .map((edge) => edge.node?.calendarChannelId)
+      .filter(isString),
   }));
 };

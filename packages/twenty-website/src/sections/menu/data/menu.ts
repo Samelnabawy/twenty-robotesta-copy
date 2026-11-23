@@ -1,9 +1,13 @@
 import { msg } from '@lingui/core/macro';
 import {
+  IconApps,
   IconBook,
   IconBrandLinkedin,
   IconBrandX,
+  IconBulb,
   IconCode,
+  IconHeartHandshake,
+  IconMovie,
   IconTag,
   IconUsers,
 } from '@tabler/icons-react';
@@ -15,6 +19,8 @@ import { SITE_URLS } from '@/platform/site-urls';
 import { type MenuNavItem } from '../types/menu-nav-item';
 import { type MenuSocialLink } from '../types/menu-social-link';
 
+const PREVIEW_DRAWING_SCALE = 1.15;
+
 export const MENU: {
   appUrl: string;
   navItems: readonly MenuNavItem[];
@@ -22,10 +28,24 @@ export const MENU: {
 } = {
   appUrl: SITE_URLS.appWelcome,
   navItems: [
-    { href: '/why-twenty', label: msg`Why` },
+    { href: '/product', label: msg`Product` },
     {
       label: msg`Resources`,
       children: [
+        {
+          label: msg`Why`,
+          description: msg`The story behind Twenty`,
+          href: '/why-twenty',
+          icon: IconBulb,
+          preview: {
+            image: '/images/menu/why.webp',
+            imageAlt: msg`Why Twenty illustration`,
+            imagePosition: 'center',
+            imageScale: PREVIEW_DRAWING_SCALE,
+            title: msg`Why teams choose Twenty`,
+            description: msg`The principles and product philosophy behind the open source CRM.`,
+          },
+        },
         {
           label: msg`User Guide`,
           description: msg`Learn how to use Twenty`,
@@ -35,6 +55,8 @@ export const MENU: {
           preview: {
             image: '/images/menu/user-guide.webp',
             imageAlt: msg`Twenty user guide preview`,
+            imagePosition: 'center',
+            imageScale: PREVIEW_DRAWING_SCALE,
             title: msg`Master every corner of Twenty`,
             description: msg`Step-by-step guides and playbooks to help your team get the most out of their workspace.`,
           },
@@ -47,11 +69,25 @@ export const MENU: {
           icon: IconCode,
           preview: {
             image: '/images/menu/developers.webp',
-            imageAlt: msg`Blue developer illustration with branching arrows`,
+            imageAlt: msg`Blue code window illustration`,
             imagePosition: 'center',
-            imageScale: 1.6,
+            imageScale: PREVIEW_DRAWING_SCALE,
             title: msg`Build on an open platform`,
             description: msg`APIs, SDKs and webhooks to extend Twenty and ship apps on top of your CRM data.`,
+          },
+        },
+        {
+          label: msg`Apps`,
+          description: msg`Extend your CRM`,
+          href: '/apps',
+          icon: IconApps,
+          preview: {
+            image: '/images/menu/apps.webp',
+            imageAlt: msg`Twenty apps marketplace`,
+            imagePosition: 'center',
+            imageScale: PREVIEW_DRAWING_SCALE,
+            title: msg`Reviewed apps for your workspace`,
+            description: msg`Install call recording, enrichment, Slack, Linear and more — every app reviewed by Twenty.`,
           },
         },
         {
@@ -63,8 +99,37 @@ export const MENU: {
             image: '/images/menu/partners.webp',
             imageAlt: msg`Twenty partner ecosystem`,
             imagePosition: 'center',
+            imageScale: PREVIEW_DRAWING_SCALE,
             title: msg`Team up with a Twenty expert`,
             description: msg`Meet the certified agencies and consultants implementing Twenty for teams worldwide.`,
+          },
+        },
+        {
+          label: msg`Become an integrator`,
+          description: msg`Implement Twenty for clients`,
+          href: '/partners/integrators',
+          icon: IconHeartHandshake,
+          preview: {
+            image: '/images/menu/integrators.webp',
+            imageAlt: msg`Blue laptop illustration`,
+            imagePosition: 'center',
+            imageScale: PREVIEW_DRAWING_SCALE,
+            title: msg`Grow your practice with Twenty`,
+            description: msg`Earn 20% on every client you bring, every month for a year.`,
+          },
+        },
+        {
+          label: msg`Become a creator`,
+          description: msg`Earn by sharing Twenty`,
+          href: '/partners/creators',
+          icon: IconMovie,
+          preview: {
+            image: '/images/menu/creators.webp',
+            imageAlt: msg`Blue play button illustration`,
+            imagePosition: 'center',
+            imageScale: PREVIEW_DRAWING_SCALE,
+            title: msg`Get paid to share Twenty`,
+            description: msg`Earn 20% on every team you bring, every month for a year.`,
           },
         },
         {
@@ -73,9 +138,10 @@ export const MENU: {
           href: '/releases',
           icon: IconTag,
           preview: {
-            image: LATEST_RELEASE.previewImage,
-            imageAlt: msg`Twenty release ${LATEST_RELEASE.release} — ${LATEST_RELEASE.title}`,
-            imageScale: 1.04,
+            image: '/images/menu/releases.webp',
+            imageAlt: msg`Blue megaphone illustration`,
+            imagePosition: 'center',
+            imageScale: PREVIEW_DRAWING_SCALE,
             title: msg`See what shipped in ${LATEST_RELEASE.release}`,
             description: msg`Track every release with changelogs, highlights and demos of the newest features.`,
           },

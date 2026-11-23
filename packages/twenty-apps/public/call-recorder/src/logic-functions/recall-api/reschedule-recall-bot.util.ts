@@ -1,15 +1,16 @@
 import { isUndefined } from '@sniptt/guards';
 
-import { getRecallBotAutomaticLeave } from 'src/logic-functions/constants/recall-bot-automatic-leave';
-import { getRecallBotRecordingConfig } from 'src/logic-functions/constants/recall-bot-recording-config';
 import { type RecallBotScheduleResult } from 'src/logic-functions/types/recall-bot-operation-result.type';
 import {
   extractRecallBotId,
   type RecallBotResponse,
 } from 'src/logic-functions/recall-api/extract-recall-bot-id.util';
+import { buildRecallBotCoreSettings } from 'src/logic-functions/recall-api/build-recall-bot-core-settings.util';
 import { getRecallApiConfig } from 'src/logic-functions/recall-api/get-recall-api-config.util';
+import { getRecallBotChatConfig } from 'src/logic-functions/recall-api/get-recall-bot-chat-config.util';
 import { recallBotApiRequest } from 'src/logic-functions/recall-api/recall-bot-api-request.util';
 import { type ScheduleRecallBotArgs } from 'src/logic-functions/recall-api/schedule-recall-bot.util';
+import { computeMaximumJoinAt } from 'src/logic-functions/recall-api/compute-maximum-join-at.utils';
 
 type RescheduleRecallBotArgs = ScheduleRecallBotArgs & {
   externalBotId: string;
@@ -18,6 +19,7 @@ type RescheduleRecallBotArgs = ScheduleRecallBotArgs & {
 export const rescheduleRecallBot = async ({
   externalBotId,
   meetingUrl,
+  meetingStartsAt,
   joinAt,
   metadata,
 }: RescheduleRecallBotArgs): Promise<RecallBotScheduleResult> => {
@@ -27,7 +29,8 @@ export const rescheduleRecallBot = async ({
     return { ok: false, status: null, errorMessage: configResult.error };
   }
 
-  const automaticLeave = getRecallBotAutomaticLeave();
+  const effectiveJoinAt = computeMaximumJoinAt(joinAt);
+  const chat = getRecallBotChatConfig();
 
   const result = await recallBotApiRequest<RecallBotResponse>({
     config: configResult.config,
@@ -35,12 +38,13 @@ export const rescheduleRecallBot = async ({
     method: 'PATCH',
     body: {
       meeting_url: meetingUrl,
-      join_at: joinAt,
-      bot_name: configResult.config.botName,
-      ...(isUndefined(automaticLeave)
-        ? {}
-        : { automatic_leave: automaticLeave }),
-      recording_config: getRecallBotRecordingConfig(),
+      join_at: effectiveJoinAt,
+      ...buildRecallBotCoreSettings({
+        botName: configResult.config.botName,
+        botJoinsAt: effectiveJoinAt,
+        meetingStartsAt,
+      }),
+      ...(isUndefined(chat) ? {} : { chat }),
       metadata,
     },
   });

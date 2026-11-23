@@ -1,7 +1,7 @@
+import { createHash } from 'crypto';
+
 import { isUndefined } from '@sniptt/guards';
 
-import { getRecallBotAutomaticLeave } from 'src/logic-functions/constants/recall-bot-automatic-leave';
-import { getRecallBotRecordingConfig } from 'src/logic-functions/constants/recall-bot-recording-config';
 import { type RecallBotAutomaticVideoOutput } from 'src/logic-functions/types/recall-bot-automatic-video-output.type';
 import { type RecallRoutingMetadata } from 'src/logic-functions/types/recall-routing-metadata.type';
 import { type RecallBotScheduleResult } from 'src/logic-functions/types/recall-bot-operation-result.type';
@@ -9,21 +9,32 @@ import {
   extractRecallBotId,
   type RecallBotResponse,
 } from 'src/logic-functions/recall-api/extract-recall-bot-id.util';
+import { buildRecallBotCoreSettings } from 'src/logic-functions/recall-api/build-recall-bot-core-settings.util';
 import { getRecallApiConfig } from 'src/logic-functions/recall-api/get-recall-api-config.util';
+import { getRecallBotChatConfig } from 'src/logic-functions/recall-api/get-recall-bot-chat-config.util';
 import { recallBotApiRequest } from 'src/logic-functions/recall-api/recall-bot-api-request.util';
+import { computeMaximumJoinAt } from 'src/logic-functions/recall-api/compute-maximum-join-at.utils';
 
 export type ScheduleRecallBotArgs = {
   meetingUrl: string;
+  meetingStartsAt: string;
   joinAt: string;
   metadata: RecallRoutingMetadata;
   automaticVideoOutput?: RecallBotAutomaticVideoOutput;
+  idempotencyKey?: string;
 };
 
 export const scheduleRecallBot = async ({
   meetingUrl,
+  meetingStartsAt,
   joinAt,
   metadata,
   automaticVideoOutput,
+  idempotencyKey = computeRecallBotCreationIdempotencyKey({
+    meetingUrl,
+    joinAt,
+    metadata,
+  }),
 }: ScheduleRecallBotArgs): Promise<RecallBotScheduleResult> => {
   const configResult = getRecallApiConfig();
 
@@ -31,23 +42,26 @@ export const scheduleRecallBot = async ({
     return { ok: false, status: null, errorMessage: configResult.error };
   }
 
-  const automaticLeave = getRecallBotAutomaticLeave();
+  const effectiveJoinAt = computeMaximumJoinAt(joinAt);
+  const chat = getRecallBotChatConfig();
 
   const result = await recallBotApiRequest<RecallBotResponse>({
     config: configResult.config,
     path: '/bot/',
     method: 'POST',
+    idempotencyKey,
     body: {
       meeting_url: meetingUrl,
-      join_at: joinAt,
-      bot_name: configResult.config.botName,
-      ...(isUndefined(automaticLeave)
-        ? {}
-        : { automatic_leave: automaticLeave }),
+      join_at: effectiveJoinAt,
+      ...buildRecallBotCoreSettings({
+        botName: configResult.config.botName,
+        botJoinsAt: effectiveJoinAt,
+        meetingStartsAt,
+      }),
+      ...(isUndefined(chat) ? {} : { chat }),
       ...(isUndefined(automaticVideoOutput)
         ? {}
         : { automatic_video_output: automaticVideoOutput }),
-      recording_config: getRecallBotRecordingConfig(),
       metadata,
     },
   });
@@ -72,3 +86,23 @@ export const scheduleRecallBot = async ({
     externalBotId,
   };
 };
+
+export const computeRecallBotCreationIdempotencyKey = ({
+  meetingUrl,
+  joinAt,
+  metadata,
+  attemptedAt,
+}: Pick<ScheduleRecallBotArgs, 'meetingUrl' | 'joinAt' | 'metadata'> & {
+  attemptedAt?: string;
+}): string =>
+  createHash('sha256')
+    .update(
+      JSON.stringify({
+        workspaceId: metadata.twentyWorkspaceId,
+        callRecordingId: metadata.twentyCallRecordingId,
+        meetingUrl,
+        joinAt,
+        attemptedAt,
+      }),
+    )
+    .digest('hex');

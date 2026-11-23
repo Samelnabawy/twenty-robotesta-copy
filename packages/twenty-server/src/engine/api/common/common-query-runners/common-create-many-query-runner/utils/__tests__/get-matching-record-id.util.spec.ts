@@ -32,7 +32,7 @@ describe('getMatchingRecordId', () => {
 
     const conflictingFieldGroups: ConflictingFieldGroup[] = [
       {
-        baseField: 'emailsField',
+        baseFields: ['emailsField'],
         conflictingProperties: [
           {
             fullPath: 'emailsField.primaryEmail',
@@ -61,7 +61,7 @@ describe('getMatchingRecordId', () => {
 
     const conflictingFieldGroups: ConflictingFieldGroup[] = [
       {
-        baseField: 'phonesField',
+        baseFields: ['phonesField'],
         conflictingProperties: [
           {
             fullPath: 'phonesField.primaryPhoneNumber',
@@ -94,7 +94,7 @@ describe('getMatchingRecordId', () => {
 
     const conflictingFieldGroups: ConflictingFieldGroup[] = [
       {
-        baseField: 'phonesField',
+        baseFields: ['phonesField'],
         conflictingProperties: [
           {
             fullPath: 'phonesField.primaryPhoneNumber',
@@ -124,7 +124,7 @@ describe('getMatchingRecordId', () => {
 
     const conflictingFieldGroups: ConflictingFieldGroup[] = [
       {
-        baseField: 'emailsField',
+        baseFields: ['emailsField'],
         conflictingProperties: [
           {
             fullPath: 'emailsField.primaryEmail',
@@ -151,11 +151,11 @@ describe('getMatchingRecordId', () => {
 
     const conflictingFieldGroups: ConflictingFieldGroup[] = [
       {
-        baseField: 'id',
+        baseFields: ['id'],
         conflictingProperties: [{ fullPath: 'id', column: 'id' }],
       },
       {
-        baseField: 'uniqueText',
+        baseFields: ['uniqueText'],
         conflictingProperties: [
           { fullPath: 'uniqueText', column: 'uniqueText' },
         ],
@@ -179,13 +179,13 @@ describe('getMatchingRecordId', () => {
 
     const conflictingFieldGroups: ConflictingFieldGroup[] = [
       {
-        baseField: 'uniqueText',
+        baseFields: ['uniqueText'],
         conflictingProperties: [
           { fullPath: 'uniqueText', column: 'uniqueText' },
         ],
       },
       {
-        baseField: 'emailsField',
+        baseFields: ['emailsField'],
         conflictingProperties: [
           {
             fullPath: 'emailsField.primaryEmail',
@@ -206,5 +206,65 @@ describe('getMatchingRecordId', () => {
         CommonQueryRunnerExceptionCode.UPSERT_MULTIPLE_MATCHING_RECORDS_CONFLICT,
       );
     }
+  });
+
+  it('ignores deleted records for a unique field that does not cover them', () => {
+    const conflictingFieldGroups: ConflictingFieldGroup[] = [
+      {
+        baseFields: ['uniqueText'],
+        conflictingProperties: [
+          { fullPath: 'uniqueText', column: 'uniqueText' },
+        ],
+        isIgnoringDeletedRecords: true,
+      },
+    ];
+    const deletedRecord = {
+      id: 'deletedRecordId',
+      uniqueText: 'alpha',
+      deletedAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    expect(
+      getMatchingRecordId({ uniqueText: 'alpha' }, conflictingFieldGroups, [
+        deletedRecord,
+      ]),
+    ).toBeUndefined();
+    expect(
+      getMatchingRecordId({ uniqueText: 'alpha' }, conflictingFieldGroups, [
+        deletedRecord,
+        { id: 'liveRecordId', uniqueText: 'alpha' },
+      ]),
+    ).toBe('liveRecordId');
+  });
+
+  it('throws when the id targets a deleted record and a unique field matches a live one', () => {
+    const conflictingFieldGroups: ConflictingFieldGroup[] = [
+      {
+        baseFields: ['id'],
+        conflictingProperties: [{ fullPath: 'id', column: 'id' }],
+      },
+      {
+        baseFields: ['uniqueText'],
+        conflictingProperties: [
+          { fullPath: 'uniqueText', column: 'uniqueText' },
+        ],
+        isIgnoringDeletedRecords: true,
+      },
+    ];
+
+    expect(() =>
+      getMatchingRecordId(
+        { id: 'deletedRecordId', uniqueText: 'alpha' },
+        conflictingFieldGroups,
+        [
+          { id: 'liveRecordId', uniqueText: 'alpha' },
+          {
+            id: 'deletedRecordId',
+            uniqueText: 'alpha',
+            deletedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      ),
+    ).toThrow();
   });
 });
